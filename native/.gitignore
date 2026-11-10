@@ -1,0 +1,10 @@
+# Gradle / AGP / Kotlin 构建产物（本机生成，禁入库）
+.gradle/
+.kotlin/
+**/build/
+*.iml
+.idea/
+.cxx/
+
+# 本机 Android SDK 路径（换机器由本地配置生成）
+local.properties

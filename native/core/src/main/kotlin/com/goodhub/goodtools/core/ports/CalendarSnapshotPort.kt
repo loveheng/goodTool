@@ -1,0 +1,102 @@
+// 日历当日快照端口（移植自 lib/ui_ports/calendar_port.dart 的 snapshot 纯函数部分，
+// 事件 / 标记 / warnings 全部类型化，UI 不碰内核 Map、不消费 MCP 文本信封）。
+// 纯 JVM，可 headless 单测；区间总览与权限申请端口属后续面，不进本端口。
+package com.goodhub.goodtools.core.ports
+
+import com.goodhub.goodtools.core.calendar.CalendarEvent
+import com.goodhub.goodtools.core.calendar.CalendarFeedException
+import com.goodhub.goodtools.core.calendar.CalendarFeedProvider
+import com.goodhub.goodtools.core.calendar.CalendarMarker
+import com.goodhub.goodtools.core.calendar.CalendarMarkerStore
+import com.goodhub.goodtools.core.calendar.DateMath
+
+/** 事件只读视图（时间串已按全天 / 定时归一，UI 不二次解析）。 */
+data class EventView(
+    val title: String,
+    val start: String,
+    val end: String,
+    val isAllDay: Boolean,
+    val source: String,
+    val feedName: String?,
+    val location: String?,
+    val description: String?,
+) {
+    val timeText: String
+        get() = when {
+            isAllDay -> "全天"
+            start.contains('T') -> start.substringAfter('T').take(5)
+            else -> start
+        }
+}
+
+/** 重要标记只读视图。 */
+data class MarkerView(
+    val id: String,
+    val title: String,
+    val originalDate: String,
+    val category: String,
+    val isAnnual: Boolean,
+    val isLunar: Boolean,
+)
+
+/** 当日快照：事件 + 标记 + 子源 warnings（机器码前置），失败带结构化错误。 */
+data class CalendarSnapshotView(
+    val date: String,
+    val events: List<EventView> = emptyList(),
+    val markers: List<MarkerView> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val errorCode: String? = null,
+    val message: String? = null,
+)
+
+class CalendarSnapshotPort(
+    private val feeds: CalendarFeedProvider,
+    private val markers: CalendarMarkerStore,
+) {
+    fun snapshot(date: String): CalendarSnapshotView {
+        if (DateMath.parseDate(date) == null) {
+            return CalendarSnapshotView(
+                date = date,
+                errorCode = "ERR_INVALID_ARGUMENT",
+                message = "日期须为 YYYY-MM-DD：$date",
+            )
+        }
+        return try {
+            val result = feeds.query(rangeStart = date, rangeEnd = date, includeSystem = true)
+            val markerList = markers.list(rangeStart = date, rangeEnd = date)
+            CalendarSnapshotView(
+                date = date,
+                events = result.events.map { it.toView() },
+                markers = markerList.map { it.toView() },
+                warnings = result.warnings.map { w ->
+                    val code = w["code"]?.toString() ?: "ERR_CALENDAR_UNKNOWN"
+                    val message = w["message"]?.toString() ?: ""
+                    "$code：$message"
+                },
+            )
+        } catch (e: CalendarFeedException) {
+            // 源层失败转类型化错误视图（fail-visible），不返回空列表假装「查到了但没有」。
+            CalendarSnapshotView(date = date, errorCode = e.code, message = e.message)
+        }
+    }
+
+    private fun CalendarEvent.toView() = EventView(
+        title = title,
+        start = start,
+        end = end,
+        isAllDay = isAllDay,
+        source = source,
+        feedName = feedName,
+        location = location,
+        description = description,
+    )
+
+    private fun CalendarMarker.toView() = MarkerView(
+        id = id,
+        title = title,
+        originalDate = originalDate,
+        category = category,
+        isAnnual = isAnnual,
+        isLunar = isLunar,
+    )
+}

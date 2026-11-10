@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-10-24
+updated: 2026-11-10
 ---
 
 # docs · 结构索引
@@ -19,3 +19,6 @@ updated: 2026-10-24
   - 控制台 UI 落地设计（人前端：页面规格 + 接缝 + 用户命令族）→ [project/ui-console.md](project/ui-console.md)
   - 计算器区块草稿台设计（Soulver 行模型的区块化演进：区块交互规格 + 增删流 + 美学口径）→ [project/calculator-blocks.md](project/calculator-blocks.md)
   - goodTemplate 模板抽取与同步（受控快照脚手架定位 + 清单同步协议 + 起底流程）→ [project/good-template.md](project/good-template.md)
+  - Flutter→原生迁移执行计划（策略 A 分阶段 SSOT）→ [project/native-migration-plan.md](project/native-migration-plan.md)
+  - Flutter→原生迁移评估（修正版：决定性技术真相与策略拍板）→ [project/native-migration-assessment.md](project/native-migration-assessment.md)
+  - 超标页面拆分（日历 / 地图页按变化轴拆子目录）→ [project/pagespilt.md](project/pagespilt.md)

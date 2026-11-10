@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-10-26
+updated: 2026-11-10
 ---
 
 # goodTools · 功能 → 代码落点索引
@@ -44,6 +44,12 @@ updated: 2026-10-26
 
 | Android 桥接 | 本地 Binder 插件服务（server 端）+ 契约 SDK 依赖 | `android/app/src/main/kotlin/com/goodhub/goodtools/McpBinderService.kt`、`android/app/build.gradle.kts` | **2026-10-20 改用官方 SDK**（`com.zzh.goodhub.mcp:goodhub-mcp-plugin-core`，2026-10-21 升 **0.2.0**）：继承 `GoodHubPluginService` + 重写 `handleJsonRpc` 接管路由（业务层在 Dart，SDK 反射派发器扫不到 `@McpTool`，不接管则 `tools/list` 返回空、工具全丢）；**F1**：tools/call 走 `_async` + onEvent 终帧切片，不得退化；终帧推送用 SDK `tryEmitEvent`（回报成败，保住 `[DEGRADE]` 可观测性）；契约唯一物理副本在 goodhub-mcp-sdk 仓 `:contract`，本仓自拷贝 `android/app/src/main/aidl/` 已删 |
 | MCP 内核 | 工具可见性标记（SDK 0.2.0 `ToolVisibility`，纯声明） | `lib/mcp/category_tool_face.dart`（`ToolVisibility` + `CategoryTool.toSchema`） | 四个聚合工具（math_utility / geo / weather / system_pim）显式 `visibility: ToolVisibility.shared`；`toSchema()` 下发每个工具对象的 `_meta.goodhub.visibility`（`private` / `shared`）。**必由 Dart 侧下发**：Kotlin 侧全量接管路由，SDK 反射派发器扫不到注解参数，漏发即宿主按 default-deny 判私有；默认 `private`（漏标即最严），标记不影响条目数与 `tools/call` 路由，曝光策略归宿主 |
+| 原生工程（策略 A 全量 Kotlin 迁移） | `native/` 独立零 Flutter Gradle 工程：`:core` 纯 JVM 内核（485 例 JUnit）+ `:app` 原生 Compose 壳（阶段 2）；生产壳 `android/` 过渡期并存 | `native/core/`、`native/app/src/main/kotlin/com/goodhub/goodtools/{GoodToolsRuntime,GoodToolsApp,AndroidSettingsKv,KeystoreSecretStore,McpForegroundService,McpBinderService,MainActivity,StatusScreen,SettingsScreen,SettingsCards,SettingsPort}.kt`、`native/app/src/test/kotlin/com/goodhub/goodtools/SettingsPortTest.kt`、`native/app/src/main/AndroidManifest.xml` | 装配纪律：HTTP 调试通道与 Binder 生产通道共用 `buildDefaultToolFace`（`ToolFaceAssembly.kt`）；Binder 直连 `McpServer.handleJsonRpc`，零鉴权（同 signature 权限护门）；设置页写路径 = `SettingsPort` → `CommandGateway.dispatchUser`（用户侧注册表 AI 不可触达），读走 `SettingsRepository` 类型化快照；门禁 `native/gradlew :app:assembleDebug :app:testDebugUnitTest :core:test` |
+| 计算器能力（原生） | 表达式求值 / 单位换算 / 草稿行内调度（ans、百分号、全角、单位换算分流） | `native/core/src/main/kotlin/com/goodhub/goodtools/core/ports/CalculatorPort.kt`、`native/core/src/test/kotlin/com/goodhub/goodtools/core/ports/CalculatorPortTest.kt`、`native/app/src/main/kotlin/com/goodhub/goodtools/{CapabilitiesScreen,CalculatorScreen}.kt` | UI 只吃类型化 `CalcView`（双轨 text / numeric），禁消费 MCP 文本信封；纯 JVM 14 例单测 |
+| 天气能力（原生） | 城市实时 / 逐日 / 预警 + 城市增删与搜索 | `native/app/src/main/kotlin/com/goodhub/goodtools/{WeatherScreen,WeatherCards,WeatherCityPort}.kt`、`native/app/src/test/kotlin/com/goodhub/goodtools/WeatherCityPortTest.kt` | `weatherProvider` 单点同时注入 `buildDefaultToolFace` 与 `:core WeatherPort`（UI 与 Agent 共用缓存 / 频控）；城市写经 `dispatchUser`，UI 只消费 `WeatherView` / `CitySearchView` 类型化视图 |
+| 日历能力（原生） | 42 格月网格（农历 / 节气 / 法定休班）+ 当日离线事实 + 当日事件 / 标记只读快照 | `native/core/src/main/kotlin/com/goodhub/goodtools/core/ports/{CalendarPort,CalendarSnapshotPort}.kt`、`native/core/src/test/kotlin/com/goodhub/goodtools/core/ports/{CalendarPortTest,CalendarSnapshotPortTest}.kt`、`native/app/src/main/kotlin/com/goodhub/goodtools/{CalendarScreen,CalendarCards}.kt` | 纯离线、零 READ_CALENDAR 的月格复用 `LunarMath` + 内置 2026 节假日表 + `MarkerMath.monthGrid`；快照经 `CalendarSnapshotPort` 消费同一份 feeds / markers，缺权限出 warnings 并可跳系统设置授权 |
+| 平台源（原生） | FusedLocation 定位 / CalendarContract 系统日历 | `native/app/src/main/kotlin/com/goodhub/goodtools/{AndroidLocationSensor,AndroidSystemCalendarPort}.kt`、`native/app/src/main/AndroidManifest.xml` | 单点注入 `GoodToolsRuntime`（geo 工具面 / 天气回退链 / 日历合并源共用）；定位缺权限返回 null 并打 [LOC] 日志，系统日历缺权限抛 `CalendarFeedException` 由合并层转 warnings |
+| 地图能力（原生） | 高德 REST 静态图 / LBS 搜索 / 坐标纠偏 | `native/app/src/main/kotlin/com/goodhub/goodtools/{GeoScreen,GeoCards}.kt` | `amapHttp` 单点由 MCP geo 工具面与地图页共用；静态图 Key / Secret 懒读，缺 Key fail-closed 回 `ERR_AMAP_KEY_MISSING`；位图用 `HttpURLConnection` + `BitmapFactory` 异步加载，零 Native Key、零新依赖 |
 
 ## 2. 文档落点
 
@@ -85,13 +91,16 @@ updated: 2026-10-26
 |------|-----------|------|
 | R2（UI 内联 JSON） | `lib/ui/settings_page.dart` | 导出预览口径豁免（前瞻：暂无效） |
 
-> R1/R3/R5 白名单为空（无 lib/ui）；R4/R6/R7 无白名单（R7 启用前 `lib/tools/sample_tool_face.dart` 已退役，故无需历史例外）。新增任何白名单边须显式注明原因，且只减不增。
+> R1/R3/R5/R8 白名单为空（R8 于 2026-10-28 启用，启用时已同步收口 McpController 直连 ×2 与 weather_page store 直连，无历史例外）；R4/R6/R7 无白名单（R7 启用前 `lib/tools/sample_tool_face.dart` 已退役，故无需历史例外）。新增任何白名单边须显式注明原因，且只减不增。
 
 ### 4.2 超标清单（只减不增）
 
 | 文件 | 治理策略 |
 |------|----------|
-| （空） | 软红线 800 行；超标即登记，降到阈值下即移出 |
+| `lib/tools/system_pim_tool.dart`（911 行） | 15 action 领域网关，按 action 组分片抽私有文件 |
+| `lib/service/weather.dart`（878 行） | 和风 provider 聚合 + TTL 缓存，缓存与聚合可分片 |
+| `lib/tools/geo_tool.dart`（868 行） | 9 action 领域网关，按 action 组分片抽私有文件 |
+| `lib/ui/components/block_canvas.dart`（833 行） | 底座四件套，聚焦链/IME Guard 可拆 |
 
 ### 4.3 环境基线（SDK 与契约）
 

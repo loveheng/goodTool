@@ -73,3 +73,28 @@ last-merge: none
 **收敛条件** —— ① 瓦片源（`wprd*.is.autonavi.com/appmaptile`，非官方承诺接口）加鉴权/变更不可用时 ⇒ 退回 `GeoMapPort` 静态图降级预览（现有 fail-closed 路径接住），不引入备用瓦片源的 if-else 分支；② 若日后需要 POI 点选（onPoiTouched 类）能力 ⇒ 评估地图 SDK 换型而非给 flutter_map 打「伪 POI」补丁（用 REST 反查冒充 POI 点击属双路分支，禁）；③ 瓦片加载相关 bug 第 3 次在同处修补 ⇒ 强制评估 maplibre_gl 换型。
 
 > 约束型：已同步 lessons.md build-android 条目（pub-cache 补丁为过渡态，由本替换根治）。
+
+## ADR-2026-10-28 · pagespilt：超标页面拆分（calendar_page / geo_page）
+
+**场景/痛点** —— `lib/ui/calendar_page.dart`（2073 行）与 `lib/ui/geo_page.dart`（1936 行）双双超 800 行软红线 2.5 倍，已登记 index.md §4.2 超标清单。两页的私有 State 承载了过多正交职责（日历页：月条带/年条带/年份块/事件面板/滑行动力学/缩放过渡；地图页：画布/浮动控件/六分段面板/选点模式），多轮交互打磨（10-27~28 日历面板十余轮修复）都在同一 2000 行文件里辗转，回归定位成本持续放大。
+
+**可选方案** ——
+- **A 按职责域拆子目录组件**（`ui/calendar/`、`ui/geo/`，State 拆分 + 私有件升级文件级私有）——**已选**；
+- **B 维持现状不动**——否决：超标债已登记且「只减不增」，面板/FAB 类高频改动继续在巨文件里进行，回归面不可控；
+- **C 仅抽 build 方法到 mixin**——否决：mixin 不减状态耦合（字段共享仍在同一 State），只是把行数搬了个地方，属「没名分的重写」。
+
+**最终决定** —— 判**结构性引入**（S2 正解落地，六条否决信号核对：拆分方案零命中——无新增全局状态、无双路分支、不动公共接口、无需特殊注释），放行。实施口径：
+1. calendar_page 拆四片：壳（Scaffold/FAB/缩放过渡）、月条带（_GlidePhysics+月页缓存）、年条带+年份块（Stack+Offstage 双条带、独立 _yearPageHeight）、事件面板（_EventPanel 独立类随迁）→ `lib/ui/calendar/`；
+2. geo_page 拆五片：壳（状态/命令编排）、地图画布（markers/polylines/fitTo）、浮动控件（topbar/缩放/指北/比例尺）、面板底座（sheet/tabbar/searchbox）、六分段面板（route/measure/weather 等 tab）→ `lib/ui/geo/`；
+3. 跨片状态传递走构造参数 + 回调，禁新建全局状态；私有类型随片迁移或文件级共享；
+4. R8 红线沿用：新文件禁 import `lib/service/**`；
+5. 行为零变更门禁：analyze 0 issue + test 635 全过 + arch-guard 全过，每拆一片跑一轮；
+6. 每片落盘即从超标清单核销（≤800 行），清单只减不增。
+
+**AI 洞察** —— 拆分边界不是按行数均分，而是按**变化轴**切：10-27~28 的十余轮面板修复全部落在事件面板/滑行动力学两个变化轴上，与年条带、地图画布零交集——按变化轴拆，未来回归的影响面就从 2000 行收敛到 500 行级。
+
+**收敛条件** —— ① 拆分后任一新文件再超 800 行 ⇒ 登记并拆；② 拆分引入行为回归（test 挂）超过 2 轮修不平 ⇒ 回滚该片，改记「不可拆」结论；③ 拆分期间新增需求（面板交互等）暂停合并进被拆文件，防拆分目标漂移。
+
+## misc
+
+（misc 兜底恒为末节。）
