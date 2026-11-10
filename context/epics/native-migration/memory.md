@@ -26,5 +26,13 @@ state: planning
 - 2026-11-10 **阶段 1·模块 #7 通过（MCP 内核）**：移植 `lib/mcp/{jsonrpc,mcp_server,tool_face,category_tool_face,settings_kv,settings_keys,secret_store}.dart` → `:core/mcp/`（JsonRpc/Jsons/ToolFace/McpServer/CategoryToolFace G1–G5/Settings/SecretStore+SecretAwareKv 分流）+ `core/action/CommandGateway.kt`（#8 的 `lib/action/*` 部分因依赖闭包提前）+ 15 例 JUnit，**218 例全绿 0 警告**。**新依赖**：`com.google.code.gson:gson:2.11.0`（JSON-RPC 必需，Apache-2.0 零传递依赖，编解码对齐 Dart jsonEncode 语义）。端口 JVM 同步化延续。移交：`tool_face_assembly` 及其测试随 #8；`McpController`/HTTP 传输随 #9；Keystore 平台通道随 :app（阶段 2）。
 - 2026-11-10 **阶段 1·模块 #8 通过（领域网关+命令层，:core 阶段 1 收官）**：移植 4 域领域网关（math 4 action/geo 9/weather 5/system_pim 15 含 5 W 档）+ service（WeatherCityStore/Actors、MarkerStore、CalendarActors 双注册）+ 命令族 + `ToolFaceAssembly.kt` 双通道装配收口 + CALENDAR_WRITE_ACTIONS；#6 移交件回捞（SSRF URL 护栏/B1 时区端口/标记读写端口/toJson）。**4 域 33 action 与 domain_gateway.md 矩阵闭环**。缺省源 fail-closed Null 实现（真实 HTTP 源随 #9 注入）。推迟阶段 2：ui_ports 3 投影 + 3 测试、settings_actors/geo_last_location_actor（依赖 repository）。移植测试 7 文件 146 例，**364 例全绿 0 警告**。
 
+- 2026-11-10 **阶段 2 运行时骨架（P2-0~P2-1）**：`:app` 脚手架（AGP 9.1 + Compose，零 Flutter）+ AndroidSettingsKv / KeystoreSecretStore 凭证分流 + `GoodToolsRuntime` 单点装配（HTTP 调试与 Binder 生产双通道共用 `buildDefaultToolFace`）+ `McpForegroundService` 前台保活 + `McpBinderService` 直连 :core（去 FlutterEngine，保留 F1 终帧切片与 B1 超时）+ Binder SDK 0.2.0 离线仓 + native/.gitignore。
+- 2026-11-10 **设置页写路径（P2-2）**：四组用户侧 Actor 统一登记 gateway；`SettingsPort` 类型化写面（dispatchUser、凭证掩码回显）+ Compose 设置页四卡片；:app JVM 单测起步。
+- 2026-11-10 **计算器子页（P2-3）**：移植 `CalculatorPort`（CalcView 双轨 / evalLine 行内调度：ans、百分号、全角、单位换算分流）+ 14 例单测；三 Tab 控制台 + 能力 hub + 计算器草稿纸子页。
+- 2026-11-10 **天气子页（P2-4）**：`weatherProvider` 单点同时注入工具面与 `WeatherPort`；`WeatherCityPort`（城市增删经 dispatchUser）+ 天气子页四卡片。
+- 2026-11-10 **日历子页（P2-5~P2-7）**：`CalendarPort`（42 格月格信息层）+ `CalendarSnapshotPort`（当日事件/标记/warnings）；`calendarFeeds` / `calendarMarkerStore` 提升为同源单点；快照卡含 READ_CALENDAR 未授权跳设置引导。
+- 2026-11-10 **平台源与地图页（P2-6/P2-8）**：`AndroidLocationSensor`（FusedLocation 21.2.0 分档回退）与 `AndroidSystemCalendarPort`（Instances 查询）注入运行时；`amapHttp` 单点人机同源；地图子页（静态图 + LBS 搜索 + 纠偏，零 Native Key 零新依赖）；compass 留 DEGRADE 标记待收敛。
+- 2026-11-10 **阶段 2 收口（P2-9）**：native 门禁全绿（:core 514 + :app 10）；debug APK 33M（0.1.4+38）；Flutter 侧 arch-guard 8 条全过 + analyze 0 issue，flutter test 发现 3 例存量失败（calendar_strip_midstate 慢拖类，疑 pagespilt 拆分回归，已按越界暂停移交处置）；真机走查清单 12 项落 plan.md。
+
 ## 断点
 - [断点] 下一步：等待用户指令：flutter test 3 例存量失败（calendar_strip_midstate 慢拖类，疑 pagespilt 拆分回归，非本窗口改动）；裁决后继续阶段 2 收口（真机走查清单已落 plan.md）
