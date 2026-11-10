@@ -1,4 +1,5 @@
-// 天气子页：城市列表 / 增删 / 搜索与天气详情，全部走类型化端口。
+// 天气子页：手风琴城市卡 + 底部胶囊搜索条，对齐 lib/ui/weather_page.dart。
+// 与 MCP 工具面共用同一 WeatherProvider（缓存与频控同源）；城市增删经 dispatchUser。
 // 出网取数与城市写都放后台线程，结果切主线程再动 Compose 状态。
 package com.goodhub.goodtools
 
@@ -7,11 +8,13 @@ import android.os.Looper
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,9 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import com.goodhub.goodtools.core.ports.CitySearchView
 import com.goodhub.goodtools.core.ports.WeatherPort
 import com.goodhub.goodtools.core.ports.WeatherView
@@ -30,16 +32,29 @@ import com.goodhub.goodtools.core.service.WeatherCity
 private const val TAG = "WeatherScreen"
 
 @Composable
-fun WeatherScreen(port: WeatherPort, cityPort: WeatherCityPort, onBack: () -> Unit) {
+fun WeatherScreen(
+    port: WeatherPort,
+    cityPort: WeatherCityPort,
+    onBack: () -> Unit,
+    showBack: Boolean = true,
+    onMessage: (String) -> Unit = {},
+) {
     var cities by remember { mutableStateOf(cityPort.cities()) }
+    var expandedId by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<WeatherView?>(null) }
     var search by remember { mutableStateOf<CitySearchView?>(null) }
+    var query by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var noticeOk by remember { mutableStateOf(true) }
+    var deleted by remember { mutableStateOf<WeatherCity?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
     val main = remember { Handler(Looper.getMainLooper()) }
+    val nav = LocalShellNav.current
 
     fun applyCityResult(result: CityWriteResult) {
         cities = result.cities
+        noticeOk = result.ok
         notice = if (result.ok) {
             "城市列表已更新"
         } else {
@@ -49,6 +64,7 @@ fun WeatherScreen(port: WeatherPort, cityPort: WeatherCityPort, onBack: () -> Un
                 result.suggestion?.let { append("（$it）") }
             }
         }
+        if (!result.ok) onMessage("城市写入失败：${result.errorCode ?: "WRITE_FAILED"}")
     }
 
     fun writeCity(block: () -> CityWriteResult) {
@@ -80,10 +96,10 @@ fun WeatherScreen(port: WeatherPort, cityPort: WeatherCityPort, onBack: () -> Un
         }.start()
     }
 
-    fun runSearch(query: String) {
+    fun runSearch(text: String) {
         Thread {
             val result = try {
-                port.searchCity(query)
+                port.searchCity(text)
             } catch (e: Exception) {
                 Log.w(TAG, "城市搜索异常: ${e.message}")
                 CitySearchView(ok = false, errorCode = "CITY_SEARCH_EXCEPTION", message = e.message)
@@ -92,41 +108,97 @@ fun WeatherScreen(port: WeatherPort, cityPort: WeatherCityPort, onBack: () -> Un
         }.start()
     }
 
+    fun deleteCity(city: WeatherCity) {
+        deleted = city
+        if (expandedId == city.id) expandedId = null
+        writeCity { cityPort.delete(city.id) }
+    }
+
     val currentNotice = notice
     val currentView = view
+    val missingConfig = currentView?.errorCode?.let {
+        it.contains("KEY_MISSING") || it.contains("HOST")
+    } == true
 
     Column(
         modifier = Modifier
-            .padding(16.dp)
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.space12),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("返回") }
-            Text("天气", style = MaterialTheme.typography.headlineSmall)
-        }
-        Text("与 MCP 工具面共用同一 WeatherProvider（缓存与频控同源）；未配和风 Key 时 fail-closed 回机器码。")
-        if (currentNotice != null) Text(currentNotice)
-
-        CityListCard(
-            cities = cities,
-            onSelect = { city -> loadWeather(city) },
-            onDelete = { id -> writeCity { cityPort.delete(id) } },
+        PageHeader(
+            title = "天气",
+            subtitle = "与 MCP 工具面共用同一 Provider（缓存与频控同源）",
+            showBack = showBack,
+            actions = {
+                IconButton(onClick = { showAdd = !showAdd }) {
+                    Icon(Icons.Filled.Add, contentDescription = "按坐标添加城市", tint = AppPalette.onSurfaceVariant)
+                }
+            },
         )
-        CityAddCard { name, lat, lng, locationId ->
-            writeCity { cityPort.add(name, lat, lng, locationId) }
+        if (currentNotice != null) {
+            FeedbackBanner(currentNotice, noticeOk)
+            val removed = deleted
+            if (removed != null) {
+                TextButton(onClick = {
+                    writeCity {
+                        cityPort.add(removed.name, removed.lat, removed.lng, removed.locationId)
+                    }
+                    deleted = null
+                }) { Text("撤销删除「${removed.name}」") }
+            }
         }
-        CitySearchCard(
+        if (cities.isEmpty()) {
+            EmptyState("还没有城市，从下方搜索添加", "支持行政区，如「朝阳区」")
+        }
+        for (city in cities) {
+            WeatherCityCard(
+                city = city,
+                expanded = expandedId == city.id,
+                view = if (expandedId == city.id) currentView else null,
+                loading = loading && expandedId == city.id,
+                onToggle = {
+                    if (expandedId == city.id) {
+                        expandedId = null
+                    } else {
+                        expandedId = city.id
+                        view = null
+                        loadWeather(city)
+                    }
+                },
+                onDelete = { deleteCity(city) },
+            )
+        }
+        if (missingConfig) {
+            GuidanceCard(
+                message = "和风天气未正确配置",
+                detail = currentView.message ?: "请检查 API Key 与账号专属 Host",
+                actionLabel = "去设置",
+                onAction = nav.openSettings,
+            )
+        }
+        Text(
+            "左滑删除 · 点卡片展开/收起详情",
+            style = AppType.micro,
+            color = AppPalette.textMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        WeatherSearchBar(
+            query = query,
+            onQueryChange = { query = it },
+            onSearch = { if (query.isNotBlank()) runSearch(query.trim()) },
             search = search,
-            onSearch = { query -> runSearch(query) },
             onAddOption = { option ->
                 writeCity {
                     cityPort.add(option.name, option.lat, option.lng, option.locationId)
                 }
             },
         )
-
-        if (loading) Text("取数中…")
-        if (currentView != null) WeatherDetailCard(currentView)
+        if (showAdd) {
+            CityAddCard { name, lat, lng, locationId ->
+                writeCity { cityPort.add(name, lat, lng, locationId) }
+            }
+        }
     }
 }

@@ -1,12 +1,12 @@
 #!/bin/sh
-# pre-commit 聚合门禁：提交前机械拦截——arch-guard 架构硬约束 + docs-lint 文档规范。
-# 复用既有单工具而非重写规则；无 lib/ 改动则跳过 arch-guard，无 docs/ 改动则跳过 docs-lint。
+# pre-commit 聚合门禁：提交前机械拦截——arch-guard 架构硬约束 + docs-lint 文档规范
+# + native/ 改动的 gradle 门禁。复用既有单工具而非重写规则；哪条路径无改动就跳过。
 # docs-lint 在全局池（toolbox run docs-lint），arch-guard 为本池兄弟脚本。
 #
 # toolbox-script
 # format: v1
 # name: pre-commit-gate
-# summary: 提交前门禁：按改动范围分派 arch-guard（lib/ 改动）与 docs-lint（docs/ 改动），任一 FAIL 拒绝提交
+# summary: 提交前门禁：按改动范围分派 arch-guard（lib/）、docs-lint（docs/）与 gradle 门禁（native/），任一 FAIL 拒绝提交
 # trigger: pre-commit
 # after: arch-guard,docs-lint
 # cat: test
@@ -15,13 +15,14 @@
 # self-test: --self-test
 
 set -u
-ROOT=''; LIB_TOUCHED=0; DOC_TOUCHED=0; SELF_TEST=0; JSON_ONLY=0
+ROOT=''; LIB_TOUCHED=0; DOC_TOUCHED=0; NATIVE_TOUCHED=0; SELF_TEST=0; JSON_ONLY=0
 
 usage() {
   cat <<'EOF'
 用法: pre-commit-gate.sh [选项]      （toolbox run pre-commit-gate [选项] 等价）
-  提交前门禁：git 取暂存区改动，涉及 lib/ 跑 arch-guard，涉及 docs/ 跑 docs-lint；
-  任一 FAIL → exit 1 拒绝提交（规则本身在各自工具内，本脚本只做分派与聚合）。
+  提交前门禁：git 取暂存区改动，涉及 lib/ 跑 arch-guard，docs/ 跑 docs-lint，
+  native/ 跑 gradle 编译与内核单测；任一 FAIL → exit 1 拒绝提交
+  （规则本身在各自工具内，本脚本只做分派与聚合）。
 选项:
   --root <目录>  指定仓库根（默认 git 顶层 / 当前目录）
   --json         只输出一行 JSON 结论（供 AI/钩子判定，不打印明细）
@@ -45,9 +46,12 @@ detect_touched() {
   if git -C "$ROOT" diff --cached --quiet 2>/dev/null; then
     LIB_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- lib | wc -l)
     DOC_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- docs | wc -l)
+    # 阶段 3 布局兼容：native/ 子目录与「提升为仓根」后的 app/ core/ 版本源都算原生改动。
+    NATIVE_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- native app core version.properties settings.gradle.kts build.gradle.kts | wc -l)
   else
     LIB_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- lib | wc -l)
     DOC_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- docs | wc -l)
+    NATIVE_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- native app core version.properties settings.gradle.kts build.gradle.kts | wc -l)
   fi
   return 0
 }
@@ -73,16 +77,25 @@ run() {
       echo "⚠ toolbox 不可用，docs-lint 跳过（fail-open）"
     fi
   fi
+  if [ "$NATIVE_TOUCHED" -gt 0 ]; then
+    echo "==> pre-commit-gate: native/ 有改动，跑 gradle 门禁（:app:compileDebugKotlin :core:test）"
+    if [ -d "$ROOT/native" ]; then NATIVE_DIR="$ROOT/native"; else NATIVE_DIR="$ROOT"; fi
+    if [ -x "$NATIVE_DIR/gradlew" ] && { [ -n "${ANDROID_HOME:-}" ] || [ -d "${HOME:-}/android-sdk" ]; }; then
+      ( cd "$NATIVE_DIR" && ./gradlew :app:compileDebugKotlin :core:test --console=plain ) || { rc=1; agg=$((agg+1)); }
+    else
+      echo "⚠ native/gradlew 或 Android SDK 不可用，gradle 门禁跳过（fail-open）"
+    fi
+  fi
   if [ "$rc" -eq 0 ]; then
     if [ "$JSON_ONLY" -eq 1 ]; then
       json_out "OK" "info" "pre-commit门禁通过" ""
       return 0
     fi
-    echo "OK: pre-commit 门禁通过（lib 改动=$LIB_TOUCHED docs 改动=$DOC_TOUCHED）"
+    echo "OK: pre-commit 门禁通过（lib 改动=$LIB_TOUCHED docs 改动=$DOC_TOUCHED native 改动=$NATIVE_TOUCHED）"
     return 0
   fi
   if [ "$JSON_ONLY" -eq 1 ]; then
-    json_out "FAIL" "error" "pre-commit门禁: $agg 项未过（lib=$LIB_TOUCHED docs=$DOC_TOUCHED）" "裸跑对应工具看明细；历史遗留加各工具白名单只减不增"
+    json_out "FAIL" "error" "pre-commit门禁: $agg 项未过（lib=$LIB_TOUCHED docs=$DOC_TOUCHED native=$NATIVE_TOUCHED）" "裸跑对应工具看明细；历史遗留加各工具白名单只减不增"
     return 1
   fi
   echo "FAIL: $agg 项门禁未过，禁止提交"

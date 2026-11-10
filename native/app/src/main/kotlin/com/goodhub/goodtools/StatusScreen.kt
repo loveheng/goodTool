@@ -1,8 +1,10 @@
-// 状态可见 + MCP 调试服务控制面（只读状态 + 服务启停，无设置写入口）。
+// MCP 调试服务控制面（对齐 lib/ui/mcp_service_page.dart）：设置页「关于」长按进入。
+// 只读状态 + 服务启停，无设置写入口；令牌点按切换全文保留 P2-10 修复。
 package com.goodhub.goodtools
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.goodhub.goodtools.core.mcp.McpCallEvent
 import com.goodhub.goodtools.core.mcp.McpController
 import java.text.SimpleDateFormat
@@ -48,7 +48,11 @@ private fun statusOf(controller: McpController) = McpStatus(
 )
 
 @Composable
-fun StatusScreen(controller: McpController) {
+fun McpServiceScreen(
+    controller: McpController,
+    onBack: () -> Unit,
+    showBack: Boolean = true,
+) {
     var revision by remember { mutableStateOf(0) }
     val events = remember { mutableStateListOf<McpCallEvent>() }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
@@ -74,64 +78,116 @@ fun StatusScreen(controller: McpController) {
     // revision 变化即重取快照（McpController 的 Listener 无 payload，状态本体在读侧）。
     val status = remember(revision) { statusOf(controller) }
     val runningText = if (status.running) "运行中" else "已停止"
-    val tokenText = status.token?.let { "${it.take(4)}••••••••" } ?: "未生成"
-    val errorText = status.lastError
+    val runningColor = if (status.running) AppPalette.l1Ok else AppPalette.terminalMuted
+    // 令牌默认掩码；点按行切换全文（P2-10：掩码导致 token 无全文途径，无法配进 MCP 客户端）。
+    var revealToken by remember { mutableStateOf(false) }
+    val tokenText = status.token?.let { if (revealToken) it else "${it.take(4)}••••••••" } ?: "未生成"
 
     Column(
         modifier = Modifier
-            .padding(16.dp)
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.space16),
     ) {
-        Text("goodTools · 原生壳", style = MaterialTheme.typography.headlineSmall)
-        Text("前台服务保活 + 内嵌 MCP 服务端内核（阶段 2）")
+        PageHeader(
+            title = "MCP 调试服务",
+            subtitle = "仅调试用，不随 app 启动自启；桌面端经 adb 直连",
+            showBack = showBack,
+        )
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("MCP 调试服务", style = MaterialTheme.typography.titleMedium)
-                Text("状态：$runningText")
-                Text("端口：${status.port}")
-                Text("端点：${status.endpoint}")
-                Text("令牌：$tokenText")
-                if (!errorText.isNullOrBlank()) Text("最近错误：$errorText")
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            Thread {
-                                if (status.running) controller.disable() else controller.enable()
-                            }.start()
-                        },
-                    ) { Text(if (status.running) "停止服务" else "启动服务") }
-                    Button(onClick = { Thread { controller.regenerateToken() }.start() }) {
-                        Text("重生成令牌")
-                    }
+        SectionCard(title = "MCP 服务") {
+            Text(
+                "开启后桌面端经 adb 直连，仅绑定回环地址，不做 Wi-Fi 连接。",
+                style = AppType.compact,
+                color = AppPalette.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(AppDimens.space8))
+            Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+                TelemetryText(runningText, color = runningColor)
+                TelemetryText("端口 ${status.port}")
+            }
+            Spacer(Modifier.height(AppDimens.space8))
+            TelemetryText(status.endpoint)
+            Spacer(Modifier.height(AppDimens.space8))
+            Text(
+                "令牌：$tokenText（点按切换全文）",
+                style = AppType.compact,
+                color = AppPalette.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { revealToken = !revealToken }
+                    .padding(vertical = AppDimens.space8),
+            )
+            val errorText = status.lastError
+            if (!errorText.isNullOrBlank()) {
+                ErrorLine(code = "MCP", message = errorText)
+                Spacer(Modifier.height(AppDimens.space8))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+                Button(
+                    onClick = {
+                        Thread {
+                            if (status.running) controller.disable() else controller.enable()
+                        }.start()
+                    },
+                ) { Text(if (status.running) "停止" else "启动") }
+                OutlinedButton(onClick = { Thread { controller.regenerateToken() }.start() }) {
+                    Text("重生成令牌")
                 }
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("生产通道", style = MaterialTheme.typography.titleMedium)
-                Text("Binder 直连 :core（随宿主调起，零鉴权、不经 Flutter 引擎）")
-                Text("工具面 4 域 33 action 与调试通道共用同一份装配")
-            }
+        SectionCard(title = "桌面直连步骤") {
+            Text("① 本页点「启动」，确认状态为运行中", style = AppType.compact, color = AppPalette.onSurface)
+            TelemetryText("adb forward tcp:8765 tcp:8765", modifier = Modifier.padding(vertical = AppDimens.space4))
+            Text("② 桌面 Agent 连接以下端点并携带令牌", style = AppType.compact, color = AppPalette.onSurface)
+            TelemetryText(status.endpoint, modifier = Modifier.padding(vertical = AppDimens.space4))
+            Text(
+                "方向为「主机 → 设备」；reverse 会占住设备端 8765 导致绑定失败。",
+                style = AppType.micro,
+                color = AppPalette.textMuted,
+            )
         }
 
-        Text("最近调用", style = MaterialTheme.typography.titleMedium)
-        if (events.isEmpty()) {
-            Text("暂无调用记录")
-        } else {
-            for (event in events.take(8)) {
-                val time = timeFormat.format(Date(event.ts))
-                val result = if (event.ok) "成功" else "失败"
-                Text("$time  ${event.name}  ${event.elapsedMs}ms  $result")
+        SectionCard(title = "生产通道") {
+            Text(
+                "Binder 直连 :core（随宿主调起，零鉴权、不经 Flutter 引擎）",
+                style = AppType.compact,
+                color = AppPalette.onSurfaceVariant,
+            )
+            Text(
+                "工具面 4 域 33 action 与调试通道共用同一份装配",
+                style = AppType.micro,
+                color = AppPalette.textMuted,
+            )
+        }
+
+        SectionCard(title = "最近调用") {
+            if (events.isEmpty()) {
+                EmptyState("暂无调用记录", "工具被调用后在此按时间倒序显示")
+            } else {
+                for (event in events.take(8)) {
+                    val time = timeFormat.format(Date(event.ts))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = AppDimens.space4),
+                    ) {
+                        TelemetryText(time)
+                        Text(
+                            event.name,
+                            style = AppType.telemetry,
+                            color = AppPalette.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            if (event.ok) "成功" else "失败",
+                            style = AppType.telemetry,
+                            color = if (event.ok) AppPalette.l1Ok else AppPalette.danger,
+                        )
+                        TelemetryText("${event.elapsedMs}ms")
+                    }
+                }
             }
         }
     }

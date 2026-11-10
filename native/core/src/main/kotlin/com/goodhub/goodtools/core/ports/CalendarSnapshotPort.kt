@@ -49,6 +49,15 @@ data class CalendarSnapshotView(
     val message: String? = null,
 )
 
+/** 逐日密度视图（月格/年格点渲染的数据面）：事件与标记计数。 */
+data class DayDensityView(
+    val date: String,
+    val eventCount: Int = 0,
+    val markerCount: Int = 0,
+) {
+    val total: Int get() = eventCount + markerCount
+}
+
 class CalendarSnapshotPort(
     private val feeds: CalendarFeedProvider,
     private val markers: CalendarMarkerStore,
@@ -78,6 +87,60 @@ class CalendarSnapshotPort(
             // 源层失败转类型化错误视图（fail-visible），不返回空列表假装「查到了但没有」。
             CalendarSnapshotView(date = date, errorCode = e.code, message = e.message)
         }
+    }
+
+    /**
+     * 区间逐日密度（月格/年格点渲染数据面）：事件按其覆盖的每一天计数
+     * （跨日事件裁进区间逐日计入），标记按 originalDate 计入。
+     * 源层失败不抛——warnings 语义与 [snapshot] 一致，密度为只读弱依赖。
+     */
+    fun density(rangeStart: String, rangeEnd: String): List<DayDensityView> {
+        val start = DateMath.parseDate(rangeStart)
+            ?: throw IllegalArgumentException("rangeStart 须为 YYYY-MM-DD：$rangeStart")
+        val end = DateMath.parseDate(rangeEnd)
+            ?: throw IllegalArgumentException("rangeEnd 须为 YYYY-MM-DD：$rangeEnd")
+        val result = try {
+            feeds.query(rangeStart = rangeStart, rangeEnd = rangeEnd, includeSystem = true)
+        } catch (e: CalendarFeedException) {
+            // 源层整体失败：密度按空表呈现（fail-closed 不编造），不阻断离线信息层。
+            return emptyList()
+        }
+        val markerList = try {
+            markers.list(rangeStart = rangeStart, rangeEnd = rangeEnd)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val counts = LinkedHashMap<String, IntArray>()
+        fun bucket(date: String): IntArray? {
+            if (date < rangeStart || date > rangeEnd) return null
+            return counts.getOrPut(date) { IntArray(2) }
+        }
+        for (event in result.events) {
+            val startDate = event.start.take(10)
+            val endDate = (event.end.takeIf { it.isNotBlank() } ?: event.start).take(10)
+            var cursor = DateMath.parseDate(startDate) ?: continue
+            val last = DateMath.parseDate(endDate) ?: continue
+            // 跨日事件逐日计入，裁进查询区间；防御性上限 31 天防坏数据刷屏。
+            var span = 0
+            while (cursor <= last && span < 31) {
+                bucket(cursor.toString())?.run { this[0] += 1 }
+                cursor = cursor.plusDays(1)
+                span++
+            }
+        }
+        for (marker in markerList) {
+            bucket(marker.originalDate)?.run { this[1] += 1 }
+        }
+        // 补齐区间内零密度日期（调用方按日期查表无需判空）。
+        val out = ArrayList<DayDensityView>()
+        var cursor = start
+        while (cursor <= end) {
+            val key = cursor.toString()
+            val c = counts[key]
+            out.add(DayDensityView(key, c?.get(0) ?: 0, c?.get(1) ?: 0))
+            cursor = cursor.plusDays(1)
+        }
+        return out
     }
 
     private fun CalendarEvent.toView() = EventView(

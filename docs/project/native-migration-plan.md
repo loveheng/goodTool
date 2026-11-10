@@ -106,7 +106,7 @@ native/
 | 1 | 安装 | `adb install -r native/app/build/outputs/apk/debug/app-debug.apk`；applicationId `com.goodhub.goodtools`、version `0.1.4+38` |
 | 2 | 控制台 | 冷启进三 Tab（仪表盘 / 能力 / 设置），四域卡全可进入 |
 | 3 | 凭证 | 设置页配置高德 Web Key / 和风 Key+Host，掩码回显；杀进程重配不丢（Keystore + SharedPreferences） |
-| 4 | HTTP 通道 | 启动服务出前台通知；`adb reverse tcp:8765 tcp:8765` 后 tools/list = 4 域 33 action，tools/call 抽样 |
+| 4 | HTTP 通道 | 启动服务出前台通知；`adb forward tcp:8765 tcp:8765` 后（主机 curl → 设备；reverse 方向相反且会占住设备端口，勿用）tools/list = 4 域 33 action（聚合工具经 action+params 路由，代理收敛设计），tools/call 抽样 |
 | 5 | Binder 通道 | goodhub 宿主挂载后 tools/list 非空、tools/call 正常（零鉴权、随调随起） |
 | 6 | 计算器 | 草稿行、ans 引用、全角 / 百分号 / 单位换算（`320 km/h to m/s`） |
 | 7 | 日历 | 月格农历 / 节气 / 休班标；点日格事件与标记快照；未授权 READ_CALENDAR 出告警 + 跳设置，授权后重试 |

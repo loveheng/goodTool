@@ -35,4 +35,4 @@ state: planning
 - 2026-11-10 **阶段 2 收口（P2-9）**：native 门禁全绿（:core 514 + :app 10）；debug APK 33M（0.1.4+38）；Flutter 侧 arch-guard 8 条全过 + analyze 0 issue，flutter test 发现 3 例存量失败（calendar_strip_midstate 慢拖类，疑 pagespilt 拆分回归，已按越界暂停移交处置）；真机走查清单 12 项落 plan.md。
 
 ## 断点
-- [断点] 下一步：阶段 2 收口：真机走查 12 项清单（plan.md）待设备在线执行；走查问题起 P2-10 修复；全过则进入阶段 2 ::done 评估（需用户触发）
+- [断点] 下一步：UI 差距补齐落账：计算器 IME Guard/粘贴裂变（CalcFission 9 例）、日历三档无限滚动/密度点/三级缩放（CalIndexMath 11 例，:core 增 density 端口）、待办 #13 大半收敛（剩弹性槽位/瓦片画布/天气真底栏）；门禁全绿（:app 30 例 + :core 514 全绿）。下一步：真机重连后复验 UI 对齐（重点：新裂变/三档缩放手感、密度点、compass 方位角、日历组合源）、重建 adb forward tcp:8765 tcp:8765，走查 #3/#6~#11，全过后阶段 2 ::done 评估（需用户触发）

@@ -4,7 +4,7 @@
 # toolbox-script
 # format: v1
 # name: bump-version
-# summary: 更新 pubspec.yaml 版本：bump 版本段/仅加 build 号/--set 显式；applicationId 自 build.gradle.kts 自动探测；自动探测已连接设备的已装版本，降级风险时自动追平 build 号
+# summary: 更新 pubspec.yaml 版本：bump 版本段/仅加 build 号/--set 显式；同步 native/version.properties（存在时）；自动探测设备已装版本，降级风险时自动追平 build 号
 # trigger: manual
 # platform: unix
 # cat: build
@@ -56,6 +56,18 @@ read_version() {
   grep -m1 -E '^[[:space:]]*version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+' "$PUBSPEC" \
     | sed -E 's/^[[:space:]]*version:[[:space:]]*//' \
     | sed -E 's/[[:space:]]*#.*$//'
+}
+
+# 阶段 3 布局兼容：native/ 仍是子目录时 version.properties 在其下，
+# 提升为仓根后 version.properties 直接在仓库根；两种布局取同一份版本源。
+resolve_native_version() {
+  local base
+  base="$(cd "$(dirname "$PUBSPEC")" && pwd)"
+  if [ -f "$base/native/version.properties" ]; then
+    printf '%s\n' "$base/native/version.properties"
+  elif [ -f "$base/version.properties" ]; then
+    printf '%s\n' "$base/version.properties"
+  fi
 }
 
 while [ $# -gt 0 ]; do
@@ -182,6 +194,10 @@ echo "目标: $NEW"
 
 if [ "$DRY_RUN" = 1 ]; then
   echo "[dry-run] 将把 $PUBSPEC 的 version 行替换为: version: $NEW（未动真目标）"
+  NATIVE_DRY="$(resolve_native_version)"
+  if [ -f "$NATIVE_DRY" ]; then
+    echo "[dry-run] 并同步 $NATIVE_DRY → versionName=$NEW_VER versionCode=${NEW_BUILD:-${CUR_BUILD:-1}}"
+  fi
   exit 0
 fi
 
@@ -215,3 +231,23 @@ if [ "$AFTER" != "$NEW" ]; then
   exit 2
 fi
 echo "OK: $PUBSPEC version 已更新为 $AFTER"
+
+# ---- 同步 native 版本源（阶段 3 解耦准备）----
+# 并存期双写：pubspec 与 native/version.properties 必须一致，release-r2 会校验；
+# 阶段 3 退役 pubspec 后，native/version.properties 即唯一版本源。
+NATIVE_VERSION="$(resolve_native_version)"
+if [ -f "$NATIVE_VERSION" ]; then
+  NATIVE_CODE="${NEW_BUILD:-${CUR_BUILD:-1}}"
+  NATIVE_TMP="$NATIVE_VERSION.bump-tmp"
+  sed -E \
+    -e "s/^versionName=.*/versionName=$NEW_VER/" \
+    -e "s/^versionCode=.*/versionCode=$NATIVE_CODE/" \
+    "$NATIVE_VERSION" > "$NATIVE_TMP"
+  mv "$NATIVE_TMP" "$NATIVE_VERSION"
+  NATIVE_AFTER="$(grep -m1 '^versionCode=' "$NATIVE_VERSION" | cut -d= -f2)"
+  if [ "$NATIVE_AFTER" != "$NATIVE_CODE" ]; then
+    echo "FAIL: native 版本源同步后复核不一致（期望 $NATIVE_CODE，实际 $NATIVE_AFTER）"
+    exit 2
+  fi
+  echo "OK: 同步 native/version.properties → versionName=$NEW_VER versionCode=$NATIVE_CODE"
+fi

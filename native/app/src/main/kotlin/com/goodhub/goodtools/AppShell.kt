@@ -1,0 +1,225 @@
+// 应用外壳：抽屉三 Tab（首页 / 能力 / 设置）+ 首页钉选域 + 域子页 + MCP 服务隐藏页。
+// 对齐 lib/ui/home_shell.dart：无底部 NavigationBar（避免吞掉日历纵向手势），
+// 抽屉入口为左缘手势与页头 ☰ 双通道；ShellNav 经 CompositionLocal 下发。
+package com.goodhub.goodtools
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+private const val DEFAULT_PINNED_DOMAIN = "calendar"
+
+@Composable
+fun AppShell(runtime: GoodToolsRuntime) {
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    var servicePage by rememberSaveable { mutableStateOf(false) }
+    var pinned by rememberSaveable {
+        mutableStateOf(runtime.settingsPort.snapshot().homePinnedDomain ?: DEFAULT_PINNED_DOMAIN)
+    }
+
+    val onMessage: (String) -> Unit = { message ->
+        scope.launch { snackbar.showSnackbar(message) }
+    }
+
+    fun closeDrawer() {
+        scope.launch { drawerState.close() }
+    }
+
+    fun selectTab(index: Int) {
+        tab = index
+        detail = null
+        servicePage = false
+        closeDrawer()
+    }
+
+    BackHandler(enabled = detail != null || servicePage || drawerState.isOpen) {
+        when {
+            drawerState.isOpen -> closeDrawer()
+            servicePage -> servicePage = false
+            detail != null -> detail = null
+        }
+    }
+
+    val nav = ShellNavActions(
+        openDrawer = { scope.launch { drawerState.open() } },
+        openSettings = { selectTab(2) },
+        openDomain = { domain -> detail = domain },
+        back = { detail = null },
+    )
+
+    CompositionLocalProvider(LocalShellNav provides nav) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                ModalDrawerSheet(drawerContainerColor = AppPalette.surfaceRaised) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = AppDimens.space16, vertical = AppDimens.space16),
+                        verticalArrangement = Arrangement.spacedBy(AppDimens.space4),
+                    ) {
+                        Text("工具", style = AppType.titleMedium, color = AppPalette.onSurface)
+                        Text(
+                            "无头内核 · 人机同源",
+                            style = AppType.micro,
+                            color = AppPalette.textMuted,
+                            modifier = Modifier.padding(bottom = AppDimens.space12),
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("首页", style = AppType.listItem) },
+                            selected = tab == 0 && detail == null && !servicePage,
+                            onClick = { selectTab(0) },
+                            icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("能力", style = AppType.listItem) },
+                            selected = tab == 1 && detail == null && !servicePage,
+                            onClick = { selectTab(1) },
+                            icon = { Icon(Icons.Filled.Build, contentDescription = null) },
+                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("设置", style = AppType.listItem) },
+                            selected = tab == 2 && detail == null && !servicePage,
+                            onClick = { selectTab(2) },
+                            icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                        )
+                    }
+                }
+            },
+        ) {
+            Scaffold(
+                containerColor = AppPalette.surface,
+                snackbarHost = { SnackbarHost(snackbar) },
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AppPalette.surface)
+                        .padding(padding),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = AppDimens.contentMaxWidth)
+                            .fillMaxHeight()
+                            .padding(horizontal = AppDimens.space16, vertical = AppDimens.space8),
+                    ) {
+                        when {
+                            servicePage -> McpServiceScreen(
+                                controller = runtime.controller,
+                                onBack = { servicePage = false },
+                                showBack = true,
+                            )
+                            detail != null -> DomainContent(
+                                domain = detail ?: DEFAULT_PINNED_DOMAIN,
+                                runtime = runtime,
+                                onBack = { detail = null },
+                                showBack = true,
+                                onMessage = onMessage,
+                            )
+                            tab == 0 -> DomainContent(
+                                domain = pinned,
+                                runtime = runtime,
+                                onBack = {},
+                                showBack = false,
+                                onMessage = onMessage,
+                            )
+                            tab == 1 -> CapabilitiesScreen(
+                                settingsPort = runtime.settingsPort,
+                                pinned = pinned,
+                                onPinned = { pinned = it },
+                                onOpenDomain = { domain -> detail = domain },
+                                onMessage = onMessage,
+                            )
+                            else -> SettingsScreen(
+                                port = runtime.settingsPort,
+                                onOpenService = { servicePage = true },
+                                onMessage = onMessage,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 域页面单点渲染：首页钉选与能力 hub 共用同一份 composable 合约。 */
+@Composable
+private fun DomainContent(
+    domain: String,
+    runtime: GoodToolsRuntime,
+    onBack: () -> Unit,
+    showBack: Boolean,
+    onMessage: (String) -> Unit,
+) {
+    when (domain) {
+        "calculator" -> CalculatorScreen(runtime.calculatorPort, onBack, showBack, onMessage)
+        "calendar" -> CalendarScreen(
+            runtime.calendarPort,
+            runtime.calendarSnapshotPort,
+            onBack,
+            showBack,
+            onMessage,
+        )
+        "geo" -> GeoScreen(
+            runtime.geoMapPort,
+            runtime.geoLbsPort,
+            runtime.geoPort,
+            runtime.locationSensor,
+            runtime.geoFavoritePort,
+            runtime.weatherPort,
+            runtime.weatherCityPort,
+            onBack,
+            showBack,
+            onMessage,
+        )
+        "weather" -> WeatherScreen(
+            runtime.weatherPort,
+            runtime.weatherCityPort,
+            onBack,
+            showBack,
+            onMessage,
+        )
+        else -> EmptyState("未知域：$domain", "请到能力页重新选择")
+    }
+}

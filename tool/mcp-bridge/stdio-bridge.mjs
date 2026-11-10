@@ -4,7 +4,7 @@
 // 用法：
 //   node stdio-bridge.mjs [--url http://127.0.0.1:8765/mcp] [--token <X-Api-Key>]
 //   也可用环境变量 SHIGUANG_URL / SHIGUANG_TOKEN（优先级低于命令行参数）。
-// USB 场景先执行：adb reverse tcp:8765 tcp:8765
+// USB 场景先执行：adb forward tcp:8765 tcp:8765
 import { createInterface } from 'node:readline';
 import process from 'node:process';
 

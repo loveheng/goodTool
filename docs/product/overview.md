@@ -47,7 +47,7 @@ flowchart TD
 - **无头内核**：`McpServer` / `McpToolFace` / `SettingsKv` 均为纯 Dart，不依赖 Flutter UI 与 `dart:io`（传输层才沾 `dart:io`）。这意味着**删掉整个 UI，MCP 命令面仍完整可跑**——这是架构红线（arch-guard R4）的底座。
 - **双通道**：
   - 生产通道 = **Binder IPC**：goodhub 宿主经 `bindService(BIND_AUTO_CREATE)` 拉起原生 `McpBinderService`，后者创建独立 headless `FlutterEngine` 执行 `mcpBinderMain`。同签名权限、零端口、零 `X-Api-Key`（`tokenProvider` 恒 `null`）。Binder isolate 与 `MainActivity` 主 isolate 互相独立，不依赖 App 是否在前台。
-  - 调试通道 = **HTTP 回环**：`127.0.0.1:8765` 仅绑本机，带 `X-Api-Key` 鉴权与 origin/DNS-rebinding 防护，桌面经 `adb reverse` 接入；不广播 mDNS、不暴露局域网。
+  - 调试通道 = **HTTP 回环**：`127.0.0.1:8765` 仅绑本机，带 `X-Api-Key` 鉴权与 origin/DNS-rebinding 防护，桌面经 `adb forward` 接入；不广播 mDNS、不暴露局域网。
 
 ## 信任模型
 

@@ -5,8 +5,15 @@ epic: native-migration
 ---
 
 # native-migration · 域内待办
+- [ ] [2026-11-10] (文档) 阶段 3 切换影响清单待执行：arch-guard.sh 第 200 行在 lib/ 退役后会 die（R1~R7 全扫 lib/），需随 Flutter 一起退役或重定位 Kotlin 规则；AGENTS.md/coding-standards.md/index.md/plan.md 的架构表述与 native/ 路径待勘误；build-apk.sh 与 release-r2.sh 的 flutter 命令/产物路径待切 gradle (src: ai)
+- [ ] [2026-11-10] (风险) McpControllerTest 单例偶发 ConnectException（flaky，enable 后接 accepter 竞态）；阶段 3 前若要根治需在测试侧加就绪等待，但核心测试写保护须经用户授权才可改 (src: ai)
+- [ ] [2026-11-10] (风险) 自动化测试工具若常驻 adb forward tcp:8765，会与本机 :core:test 的 McpControllerTest 抢端口（本轮实证 5 例 BindException）；跑门禁前 adb forward --remove tcp:8765、跑完恢复；另原生壳无 androidTest/uiautomator 依赖，Flutter widget 自动化栈需改 Compose semantics 或补 instrumentation 依赖 (src: ai)
+- [x] [2026-11-10] (文档) 仓内 adb 口径漂移：tool/mcp-bridge/README.md、stdio-bridge.mjs、docs/product/overview.md、ui-console.md 及 native/core 的 HttpTransport/McpController 注释仍写 adb reverse，而 P2-10 已勘误为 adb forward（reverse 占设备 8765 致 bind 失败）；自动化测试工具接入前须同步勘误 (src: ai)
+  - [x] [2026-11-10] 完成：全仓 13 处 reverse→forward 已替换（devlog/todos 历史流水除外），grep 复扫 0 残留 (src: ai)
+- [ ] [2026-11-10] [Fact] (风险) 真机视觉复验未完成：设备 USB 连续两次掉线；重连后需复验各页并重建 adb forward tcp:8765 tcp:8765（走查 #4 依赖该转发） (src: ai)
+- [ ] [2026-11-10] [Fact] (风险) [long] 原生 UI 为视觉与信息架构对齐，非 1:1 功能复刻：~~计算器缺 IME Guard/粘贴裂变/弹性槽位~~（IME Guard 与粘贴裂变已补，弹性槽位仍缺）、~~日历缺无限滚动/密度点/三级缩放~~（三项已补）、地图缺瓦片交互画布/收藏/定位平台源（收藏/定位平台源已补，瓦片交互画布仍缺），~~天气缺真 DraggableScrollableSheet~~（仍缺，涉及手感调校留真机走查一起）；后续按 ui-console.md 逐项收敛 (src: ai)
 - [ ] [2026-11-10] (风险) P2-6 平台源仅经构建与合并清单门禁，FusedLocation（GMS 21.2.0）与 READ_CALENDAR 运行时授权、缺权限 fail-closed 行为须真机侧载走查验证 (src: ai)
-- [ ] [2026-11-10] (风险) AndroidLocationSensor.compass 仍带 DEGRADE 标记（磁力计连续事件流未接入同步端口）；收敛条件为接 SensorManager 缓存方位角并补真机验证后删标 (src: ai)
+- [ ] [2026-11-10] (风险) AndroidLocationSensor.compass 已接 SensorManager（TYPE_ROTATION_VECTOR 惰性监听 + 方位角缓存，DEGRADE 换 UNCERTAIN）；收敛条件为真机复验方位角/精度档映射后删 UNCERTAIN (src: ai)
 - [ ] [2026-11-10] (风险) 日历月格用内置 CnHolidayProvider.cnHolidayBundled（离线 2026 表），MCP 工具面节假日源仍为 IcsHolidayProvider（订阅驱动）；两套 holidays 实例口径差异待后续子任务收敛为单点注入 (src: ai)
 - [ ] [2026-11-10] (风险) :core 测试源码新鲜编译仍有约 29 条 unchecked cast / 冗余 !! 警告，与阶段 1 记为 0 警告的口径不符（主源码已 0 警告）；后续子任务收敛，勿把测试警告混入门禁结论 (src: ai)
 - [ ] [2026-11-10] (风险) 自动归并暂缓：context/epics/native-migration/ 整目录 untracked（devlog 22 条流水无 git 历史），§4 归并清空追加区会丢过程流水；先由用户提交该目录再执行 ::merge (src: ai, git ls-files)

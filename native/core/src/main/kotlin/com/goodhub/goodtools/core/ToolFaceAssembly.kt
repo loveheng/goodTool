@@ -70,6 +70,8 @@ fun buildDefaultToolFace(
     feeds: CalendarFeedProvider? = null,
     holidays: HolidayProvider? = null,
     gateway: CommandGateway? = null,
+    /** 本机注入的默认高德 Web Key（仓库零明文）：KV 未显式配置时回落；null 保持 fail-closed。 */
+    webKeyFallback: String? = null,
 ): McpToolFace {
     // 定位缺省走 Null 实现——它是 **fail-closed** 而非兜底：未注入时 `geo_current` /
     // `geo_compass` 返回 PERMISSION_DENIED 机器码并引导用户授权，不返回伪造坐标；
@@ -114,7 +116,9 @@ fun buildDefaultToolFace(
             buildGeoTool(
                 sensors,
                 amap,
-                webKeyReader = { kv.settingsGet(K_AMAP_WEB_KEY) },
+                webKeyReader = {
+                    kv.settingsGet(K_AMAP_WEB_KEY)?.takeIf { it.isNotBlank() } ?: webKeyFallback
+                },
                 secretReader = { kv.settingsGet(K_AMAP_SECRET) },
             ),
             buildWeatherTool(wx),

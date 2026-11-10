@@ -6,6 +6,10 @@ package com.goodhub.goodtools
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.util.Log
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -21,6 +25,13 @@ class AndroidLocationSensor(context: Context) : LocationSensorProvider {
     private val appContext = context.applicationContext
     private val client: FusedLocationProviderClient =
         LocationServices.getFusedLocationProviderClient(appContext)
+
+    // 罗盘缓存态：compassLock 同时守护接线标记与最新读数。
+    private val sensorManager =
+        appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val compassLock = Any()
+    private var compassWired = false
+    private var cachedCompass: CompassReading? = null
 
     override fun current(): LocationReading? {
         if (!hasLocationPermission()) {
@@ -53,10 +64,64 @@ class AndroidLocationSensor(context: Context) : LocationSensorProvider {
     }
 
     override fun compass(): CompassReading? {
-        // DEGRADE: [2026-11-10] 磁力计是连续事件流，同步端口本阶段未接线，返回 null
-        // 由 geo_compass fail-closed 出机器码；待接入 SensorManager 后核实并删标。
-        Log.w(TAG, "[DEGRADE][compass_unwired] 磁力计端口未接线，compass 返回 null")
-        return null
+        // UNCERTAIN: [2026-11-10] 旋转矢量接线实现未经真机复验（设备离场），方位角/精度档映射待走查后删标。
+        if (!wireCompass()) return null
+        return synchronized(compassLock) { cachedCompass }
+    }
+
+    /** 磁力计惰性接线：仅首次 compass() 调用注册监听；无硬件/注册失败一次性 fail-closed。 */
+    private fun wireCompass(): Boolean {
+        synchronized(compassLock) {
+            if (compassWired) return true
+            compassWired = true
+            val sm = sensorManager
+            if (sm == null) {
+                Log.i(TAG, "[LOC] 无传感器服务，compass fail-closed 返回 null")
+                return false
+            }
+            val sensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            if (sensor == null) {
+                Log.i(TAG, "[LOC] 无旋转矢量传感器，compass fail-closed 返回 null")
+                return false
+            }
+            val registered = try {
+                sm.registerListener(sensorListener, sensor, SensorManager.SENSOR_DELAY_UI)
+            } catch (e: Exception) {
+                Log.w(TAG, "[LOC] 磁力计监听注册失败：${e.message}")
+                false
+            }
+            if (!registered) Log.w(TAG, "[LOC] 磁力计监听注册被拒，compass 返回 null")
+            return registered
+        }
+    }
+
+    private val sensorListener = object : SensorEventListener {
+        private val rotationMatrix = FloatArray(9)
+        private val remapped = FloatArray(9)
+        private val orientation = FloatArray(3)
+
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
+            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+            SensorManager.remapCoordinateSystem(
+                rotationMatrix, SensorManager.AXIS_X, SensorManager.AXIS_Z, remapped,
+            )
+            SensorManager.getOrientation(remapped, orientation)
+            val heading = (Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0
+            synchronized(compassLock) {
+                cachedCompass = CompassReading(heading, accuracyDegrees(event.accuracy))
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+    }
+
+    /** 传感器精度档位 → 角度粒度（度）：HIGH 最细，UNRELIABLE 最粗。 */
+    private fun accuracyDegrees(status: Int): Int = when (status) {
+        SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> 3
+        SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> 10
+        SensorManager.SENSOR_STATUS_ACCURACY_LOW -> 30
+        else -> 90
     }
 
     private fun hasLocationPermission(): Boolean =

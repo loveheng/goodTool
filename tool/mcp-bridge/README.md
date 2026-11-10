@@ -4,7 +4,7 @@
 
 stdio ↔ HTTP 直连：`--url http://127.0.0.1:8765/mcp --token <访问令牌>`；
 服务仅绑手机回环（2026-10-15 拍板：MCP 不对外暴露，生产通道走 Binder
-宿主进程内嵌入），桌面侧须先 `adb reverse tcp:8765 tcp:8765`。零依赖（Node ≥18 内建 fetch）。
+宿主进程内嵌入），桌面侧须先 `adb forward tcp:8765 tcp:8765`。零依赖（Node ≥18 内建 fetch）。
 
 ## relay-bridge.mjs（外网可达，轴 C 新增）
 

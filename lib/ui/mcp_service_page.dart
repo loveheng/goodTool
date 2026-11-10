@@ -8,7 +8,7 @@ import 'components/app_components.dart';
 /// MCP HTTP 调试服务控制页（**隐藏入口**：设置页「关于」卡片长按进入）。
 ///
 /// 产品口径（2026-10-20）：MCP HTTP 服务仅调试用，**不随启动自启**；开启后也只
-/// 做桌面 **adb 直连**（本机回环 127.0.0.1 + `adb reverse tcp:8765 tcp:8765`），
+/// 做桌面 **adb 直连**（本机回环 127.0.0.1 + `adb forward tcp:8765 tcp:8765`），
 /// 不做 Wi-Fi / LAN 暴露（mDNS 广播已随 2026-10-15 暴露面拍板退役）。
 /// 生产通道走 Binder 引擎（mcp_binder_entrypoint.dart），与本页无关。
 ///
@@ -107,7 +107,7 @@ class _McpServicePageState extends State<McpServicePage> {
               children: <Widget>[
                 Text('① 本页点「启动」', style: t.typeScale.compact),
                 SizedBox(height: t.metrics.space4),
-                TelemetryText('adb reverse tcp:8765 tcp:8765'),
+                TelemetryText('adb forward tcp:8765 tcp:8765'),
                 SizedBox(height: t.metrics.space4),
                 Text('② 桌面 Agent 连', style: t.typeScale.compact),
                 SizedBox(height: t.metrics.space4),

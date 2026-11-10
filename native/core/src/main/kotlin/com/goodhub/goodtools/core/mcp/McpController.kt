@@ -3,7 +3,7 @@
 //
 // 暴露面口径（2026-10-15 拍板，schedule-app §11「MCP 暴露面」行）：生产通道 =
 // Binder 宿主进程内嵌入（mcp_binder_entrypoint，不经本控）；本控的 HTTP 服务
-// 仅绑 127.0.0.1 回环供 adb reverse 内部调试——不广播 mDNS、不展示 LAN 地址。
+// 仅绑 127.0.0.1 回环供 adb forward 内部调试——不广播 mDNS、不展示 LAN 地址。
 // token/开关走 app_settings KV（`mcp_token`/`mcp_enabled` 为内部键，不经
 // update_settings 命令白名单）。
 //
@@ -93,7 +93,7 @@ class McpController(
     val running: Boolean get() = transport?.running ?: false
     val port: Int get() = transport?.port ?: DEFAULT_PORT
 
-    /** 调试端点（仅回环可达；桌面经 `adb reverse tcp:8765 tcp:8765` 接入）。 */
+    /** 调试端点（仅回环可达；桌面经 `adb forward tcp:8765 tcp:8765` 接入）。 */
     val endpoint: String get() = "http://127.0.0.1:$DEFAULT_PORT/mcp"
 
     /** 冷启动装配：读/生成 token，并按上次开关状态自动恢复服务。 */

@@ -45,7 +45,13 @@ class HttpTransportTest {
         } else {
             builder.method(method, HttpRequest.BodyPublishers.noBody()).build()
         }
-        return HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString())
+        // 强制 HTTP/1.1：JDK HttpClient 默认发 h2c Upgrade 头，smart-http 1.1.21 会把
+        // 该请求标记为 HTTP_2 类型但实现烂尾（newAbstractRequest 返 null → NPE 断连）。
+        // 调试通道契约即 HTTP/1.1（curl/桌面桥/浏览器 fetch 均默认 1.1，暴露面不受影响）。
+        return HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .build()
+            .send(req, HttpResponse.BodyHandlers.ofString())
     }
 
     @Test
@@ -251,7 +257,10 @@ class McpControllerTest {
             .uri(URI.create("http://127.0.0.1:$port/mcp"))
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build()
-        return HttpClient.newHttpClient()
+        // 强制 HTTP/1.1（同 post：JDK 默认 h2c Upgrade 触发 smart-http 1.1.21 烂尾缺陷）
+        return HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .build()
             .send(req, HttpResponse.BodyHandlers.ofString())
             .body()
     }

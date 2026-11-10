@@ -111,8 +111,14 @@ flutter analyze                   #      # ② 静态检查 → 0 issue 为交�
 flutter test                      #      # ③ 单测 → 全绿（test/smoke_test.dart + test/geo_test.dart，无设备可跑）
 ```
 
-- lib/ 与 docs/ 混改时用聚合门禁按改动范围分派：`toolbox run pre-commit-gate`（pcg）；提交信息过 Conventional Commits 校验：`toolbox run commit-msg-gate`。
+- `lib/` / `docs/` / `native/` 混改时用聚合门禁按改动范围分派：`toolbox run pre-commit-gate`（pcg）；提交信息过 Conventional Commits 校验：`toolbox run commit-msg-gate`。
 - ① 命中红灯 = 按 `docs/project/coding-standards.md` §1 修结构，**不得申请加白名单**（只减不增）。
+- **原生工程（`native/`）改动走 Gradle 门禁**，Flutter 三条不适用：
+  `cd native && ./gradlew :app:assembleDebug :app:testDebugUnitTest :core:test`
+  （`:core` 514 + `:app` 10 全绿，主源码 0 警告）；`pre-commit-gate` 对 `native/` 自动分派
+  `:app:compileDebugKotlin :core:test`，缺 Android SDK 时 fail-open 提示。
+- `arch-guard` R1~R7 **只扫 `lib/`（Flutter UI 层）**；阶段 3 退役 Flutter 后须随 `lib/`
+  一起退役或重定位为 Kotlin 等价规则，勿把「全绿」误读为原生层已被扫描。
 
 ### 2. 本地运行与真机联调（无模拟器）
 
@@ -125,7 +131,7 @@ toolbox run build-apk --install          # apk  # 构建 debug 包并 adb 安装
 
 ### 3. 打包与发布（Release Workflow）
 
-发布链 = **升版本 → 预检 → dry-run → 发布**（release-r2 直接读 `pubspec.yaml` 的 version 行，必须先 bump）：
+发布链 = **升版本 → 预检 → dry-run → 发布**（版本源 = `native/version.properties`；`bump-version` 双写 `pubspec.yaml` 保持一致，`release-r2` 优先读 native 并校验两处一致，必须先 bump）：
 
 ```bash
 toolbox run bump-version --patch   # bump # ① 升版本：--patch/--minor/--major/--build 或 --set x.y.z+w
@@ -136,7 +142,8 @@ toolbox run release-r2 --commit    #      # ④ 正式发布：arm64 release APK
 ```
 
 - 本地调试包：`flutter build apk --debug`（或 `toolbox run build-apk`）。
-- 真身 = `scripts/release-r2.sh`；R2 凭证配置见仓库根 `.env`（参考 `.env.example`）。
+- 真身 = `scripts/agent-tools/release-r2.sh`；R2 凭证配置见仓库根 `.env`（参考 `.env.example`）。
+- **阶段 3 待切**：`release-r2` 的 `flutter build apk` → `./gradlew :app:assembleRelease`，同步退役 APK 产物路径与 `flutter` 前置检查；门禁命令 `cd native && ./gradlew ...` → `./gradlew ...`。版本源与 `.env` 已做双布局兼容（提升为仓根后仍在 `rootProject` 下），无需再改。
 
 ### 4. 构建异常自救（缓存重置急救包）
 

@@ -26,6 +26,11 @@ dependencies {
     // 保序）；encode 保留 null 值、禁 HTML 转义，对齐 Dart jsonEncode 行为。
     implementation("com.google.code.gson:gson:2.11.0")
 
+    // HTTP 调试通道传输层零依赖：内嵌 server 为自研 mini HTTP（java.net BIO），
+    // 第三方内嵌 server 三连败（JDK HttpServer / NanoHTTPD / smart-http 均
+    // Android 不可用或违反仅绑回环拍板），2026-11-10 定版自研，不再引库。
+
+
     // JUnit 5：BOM 是 org.junit:junit-bom（非 junit-jupiter 聚合库）；
     // junit-jupiter 聚合 api+params+engine，版本由 BOM 管理。
     testImplementation(platform("org.junit:junit-bom:5.10.2"))
