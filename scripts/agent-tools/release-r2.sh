@@ -105,7 +105,7 @@ APP_ID="$(grep -m1 'applicationId' app/build.gradle.kts 2>/dev/null | sed -E 's/
 CHANGELOG_ESC="${CHANGELOG//\\/\\\\}"
 CHANGELOG_ESC="${CHANGELOG_ESC//\"/\\\"}"
 
-APK="app/build/outputs/apk/release/app-release.apk"
+APK_DIR="app/build/outputs/apk/release"   # S0-2：签名包=app-release.apk，未签名=app-release-unsigned.apk
 PUBLIC_BASE="https://${R2_PUBLIC_DOMAIN}"
 # APK 用版本化 key（不可变对象）：固定 key 会被公开域 CDN 启发式缓存串版
 # （2026-10-15 实测：28021 上传后公开域仍返回 28020 旧字节，客户端 sha256 校验失败）
@@ -119,9 +119,9 @@ echo "更新源 URL（填 App 更新页）: ${SRC_URL}"
 if [ "$DRY_RUN" = 1 ]; then
   echo "[dry-run] 将执行:"
   echo "  ./gradlew :app:assembleRelease"
-  echo "  sha256sum $APK"
+  echo "  sha256sum $APK_DIR/app-release.apk"
   echo "  生成 updates/app-update.json (apkUrl=$APK_URL)"
-  echo "  node scripts/agent-tools/upload-r2.mjs $APK $APK_KEY application/vnd.android.package-archive"
+  echo "  node scripts/agent-tools/upload-r2.mjs $APK_DIR/app-release.apk $APK_KEY application/vnd.android.package-archive"
   echo "  node scripts/agent-tools/upload-r2.mjs updates/app-update.json $REMOTE_PREFIX/app-update.json application/json no-cache"
   exit 0
 fi
@@ -129,7 +129,18 @@ fi
 # ---- 构建（gradle 唯一构建链，Flutter 已退役）----
 ./gradlew :app:assembleRelease
 
-[ -f "$APK" ] || { echo "FAIL: 构建产物不存在: $APK"; exit 1; }
+# S0-2 防御：assembleRelease 未签名时产物为 app-release-unsigned.apk；
+# 优先取签名包，未签名则显式失败，禁止发布 unsigned 包（更新通道 sha256 校验会拒）。
+SIGNED="$APK_DIR/app-release.apk"
+UNSIGNED="$APK_DIR/app-release-unsigned.apk"
+if [ -f "$SIGNED" ]; then APK="$SIGNED"
+elif [ -f "$UNSIGNED" ]; then APK="$UNSIGNED"
+else echo "FAIL: 构建产物不存在: $APK_DIR/app-release*.apk"; exit 1; fi
+if [[ "$APK" == *-unsigned* ]]; then
+  echo "FAIL: Release 产物未签名（$APK）——RELEASE_STORE_FILE 未配置或签名失败，禁止发布 unsigned 包"
+  echo "      在仓库根 .env 配置 RELEASE_STORE_FILE / RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD"
+  exit 1
+fi
 SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
 
 # ---- 生成清单 ----

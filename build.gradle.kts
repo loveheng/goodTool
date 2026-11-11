@@ -18,7 +18,7 @@ allprojects {
         mavenLocal()
         maven {
             val dist = findProperty("mcpSdkDist")?.toString()
-                ?: rootProject.file("../../goodhub-mcp-sdk/dist/maven-repo").absolutePath
+                ?: rootProject.file("../goodhub-mcp-sdk/dist/maven-repo").absolutePath
             url = uri(dist)
         }
     }

@@ -78,13 +78,14 @@ data class GeoSearchView(
     val message: String? = null,
 )
 
-/** 地图页 LBS 端口：搜索选点 / 四模态路径规划。 */
-class GeoLbsPort(val http: GeoHttpProvider) {
+/** 地图页 LBS 端口：搜索选点 / 四模态路径规划。
+ *  `open` 供平台原生实现（AMapSearch SDK）继承 override——原生优先、REST 父实现兜底双轨。 */
+open class GeoLbsPort(val http: GeoHttpProvider) {
 
     /** 搜索地点：地理编码（地址→坐标）与 POI 关键字检索**双源合并**。
      * 双源都失败 → 失败视图（带首源机器码）；单源失败 → 成功 + warnings（不静默）。
      */
-    fun searchPlaces(
+    open fun searchPlaces(
         keywords: String,
         city: String? = null,
         coordSystem: CoordSystem = CoordSystem.GCJ02,
@@ -166,7 +167,7 @@ class GeoLbsPort(val http: GeoHttpProvider) {
     /** 四模态路径规划（与 MCP geo_route 同路径/同解析口径，另解析步骤折线）。
      * [mode] ∈ walking/bicycling/driving/transit；transit 时 [city] 必填（高德强制）。
      */
-    fun route(
+    open fun route(
         from: GeoPoint,
         to: GeoPoint,
         mode: String,

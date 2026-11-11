@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-10-26
+updated: 2026-11-11
 ---
 
 # goodTools · 控制台 UI（人前端）落地设计
@@ -120,6 +120,7 @@ flowchart TB
 | 行为 | `flutter test` 全绿（适配层与仓库层为纯 Dart，可 headless 单测） |
 | 接缝 | UI 内 `jsonDecode` / `Platform.isX` / `textScaleFactor` / 直连 KV 四类命中数 = 0 |
 | 视觉 | 真机侧载核对（环境无可用模拟器，唯一途径） |
+| 排印 | 真机核对字体 padding 与基线对齐：文本垂直居中不受 Android 系统字体额外上下边距偏移（`PlatformTextStyle(includeFontPadding=false)` 口径，token 层统一收敛）；数值/遥测轨等宽容器基线与阅读轨同行时不漂移 |
 
 ## 7. 与既有文档的分工
 

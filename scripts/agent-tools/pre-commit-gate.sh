@@ -14,14 +14,14 @@
 # self-test: --self-test
 
 set -u
-ROOT=''; DOC_TOUCHED=0; NATIVE_TOUCHED=0; SELF_TEST=0; JSON_ONLY=0
+ROOT=''; DOC_TOUCHED=0; NATIVE_TOUCHED=0; KT_TOUCHED=0; SELF_TEST=0; JSON_ONLY=0
 
 usage() {
   cat <<'EOF'
 用法: pre-commit-gate.sh [选项]      （toolbox run pre-commit-gate [选项] 等价）
-  提交前门禁：git 取暂存区改动，涉及 docs/ 跑 docs-lint，涉及原生工程
-  （app/ core/ gradle 文件与版本源）跑 gradle 编译与内核单测；任一 FAIL → exit 1 拒绝提交
-  （规则本身在各自工具内，本脚本只做分派与聚合）。
+  提交前门禁：git 取暂存区改动，涉及 docs/ 跑 docs-lint，涉及 .kt 跑 arch-guard
+  （K1-K6 正则护栏），涉及原生工程（app/ core/ gradle 文件与版本源）跑 gradle
+  编译与内核单测；任一 FAIL → exit 1 拒绝提交（规则本身在各自工具内，本脚本只做分派与聚合）。
 选项:
   --root <目录>  指定仓库根（默认 git 顶层 / 当前目录）
   --json         只输出一行 JSON 结论（供 AI/钩子判定，不打印明细）
@@ -52,9 +52,11 @@ detect_touched() {
   if git -C "$ROOT" diff --cached --quiet 2>/dev/null; then
     DOC_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- docs | wc -l)
     NATIVE_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- $paths | wc -l)
+    KT_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- '*.kt' | wc -l)
   else
     DOC_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- docs | wc -l)
     NATIVE_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- $paths | wc -l)
+    KT_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- '*.kt' | wc -l)
   fi
   return 0
 }
@@ -64,6 +66,14 @@ run() {
   [ -d "$ROOT/.git" ] || { echo "FAIL 自身故障: $ROOT 不是 git 仓库"; return 2; }
   detect_touched
   local rc=0 agg=0
+  if [ "$KT_TOUCHED" -gt 0 ] && [ -f "$ROOT/scripts/agent-tools/arch-guard.sh" ]; then
+    log "==> pre-commit-gate: .kt 有改动，跑 arch-guard（K1-K6 正则护栏）"
+    if [ "$JSON_ONLY" -eq 1 ]; then
+      bash "$ROOT/scripts/agent-tools/arch-guard.sh" --root "$ROOT" --json >&2 || { rc=1; agg=$((agg+1)); }
+    else
+      bash "$ROOT/scripts/agent-tools/arch-guard.sh" --root "$ROOT" || { rc=1; agg=$((agg+1)); }
+    fi
+  fi
   if [ "$DOC_TOUCHED" -gt 0 ]; then
     log "==> pre-commit-gate: docs/ 有改动，跑 docs-lint（全局池）"
     if command -v toolbox >/dev/null 2>&1; then

@@ -10,7 +10,6 @@ state: planning
 # native-migration
 
 - [挂载] docs/project/native-migration-plan.md （策略 A 执行计划 SSOT）
-- [挂载] docs/project/native-migration-assessment.md（评估，修正版）
 
 ## 进度
 

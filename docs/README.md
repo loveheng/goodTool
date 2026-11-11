@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-11-10
+updated: 2026-11-11
 ---
 
 # docs · 结构索引
@@ -15,11 +15,14 @@ updated: 2026-11-10
   - 天气能力（和风天气 API）→ [product/weather.md](product/weather.md)
 - **project/**：工程规范 SSOT → [project/coding-standards.md](project/coding-standards.md)；UI 设计规范（工业控制台范式 + arch-guard 红线）→ [project/ui-design.md](project/ui-design.md)
   - 功能 → 代码落点索引（域级锚点表）→ [project/index.md](project/index.md)
-  - 领域网关工具（分类嵌入模式落地基线，26 action 全可用）→ [project/domain_gateway.md](project/domain_gateway.md)
+  - 领域网关工具（分类嵌入模式落地基线，33 action 全可用）→ [project/domain_gateway.md](project/domain_gateway.md)
   - 控制台 UI 落地设计（人前端：页面规格 + 接缝 + 用户命令族）→ [project/ui-console.md](project/ui-console.md)
   - 计算器区块草稿台设计（Soulver 行模型的区块化演进：区块交互规格 + 增删流 + 美学口径）→ [project/calculator-blocks.md](project/calculator-blocks.md)
   - goodTemplate 模板抽取与同步（受控快照脚手架定位 + 清单同步协议 + 起底流程）→ [project/good-template.md](project/good-template.md)
   - Flutter→原生迁移执行计划（策略 A 分阶段 SSOT）→ [project/native-migration-plan.md](project/native-migration-plan.md)
   - Flutter→原生迁移评估（修正版：决定性技术真相与策略拍板）→ [project/native-migration-assessment.md](project/native-migration-assessment.md)
+  - 原生迁移后验收评估与补齐计划（实测盘点 / 风险登记 / 决策门 / 文档重评 / WBS 计划拆分）→ [project/native-migration-review.md](project/native-migration-review.md)
+  - 原生工程规范与施工规程（工程要点采纳 / AI 施工规程 / 保真工序 / Day-2）→ [project/native-migration-playbook.md](project/native-migration-playbook.md)
   - App 页面重写评估（UI v2：四根因 + 分页体检 + 四步方案）→ [project/ui-rewrite.md](project/ui-rewrite.md)
+  - 契约冻结清单（33 action / 错误码 / Binder 帧 / 7 Port / 版本源 + 机械对账断言）→ [project/contract-freeze.md](project/contract-freeze.md)
   - 超标页面拆分（日历 / 地图页按变化轴拆子目录）→ [project/pagespilt.md](project/pagespilt.md)

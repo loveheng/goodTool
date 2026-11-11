@@ -1,6 +1,6 @@
-// goodTools 原生工程 —— 独立 Gradle 根（零 Flutter 依赖）。
-// 策略 A 全量 Kotlin 移植落点；过渡期生产壳（Flutter）在仓库根 android/ 保持完好，
-// 阶段 3 用本工程替换完成切换、移除 Flutter 环境。
+// goodTools 原生工程 Gradle 根（阶段 3 切换后 = 仓根，零 Flutter 依赖）。
+// 策略 A 全量 Kotlin 移植落点；
+
 pluginManagement {
     repositories {
         google()

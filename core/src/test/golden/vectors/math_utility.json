@@ -1,0 +1,122 @@
+[
+  {
+    "id": "math-calc-01",
+    "action": "calc_eval",
+    "params": {"expr": "0.1 + 0.2"},
+    "expect": {"success": true, "numericValue": 0.3},
+    "status": "signed",
+    "note": "Decimal 主链路精确性（非浮点尾差）"
+  },
+  {
+    "id": "math-calc-02",
+    "action": "calc_eval",
+    "params": {"expr": "320 km/h to m/s"},
+    "expect": {"success": true, "numericValue": 88.8889},
+    "status": "signed",
+    "note": "内联单位换算（数值容差 1e-3）"
+  },
+  {
+    "id": "math-calc-03",
+    "action": "calc_eval",
+    "params": {"expr": "100 / 3", "precision": 2},
+    "expect": {"success": true, "result": "33.33"},
+    "status": "signed",
+    "note": "precision 控制小数位"
+  },
+  {
+    "id": "math-calc-r1",
+    "action": "calc_eval",
+    "params": {"expr": "1 + * 2"},
+    "expect": {"success": false, "codeContains": "UNEXPECTED_TOKEN"},
+    "status": "signed",
+    "note": "语法错误拒绝码（带 prefix 与 offset）"
+  },
+  {
+    "id": "math-calc-r2",
+    "action": "calc_eval",
+    "params": {},
+    "expect": {"success": false, "codeContains": "MISSING_ARGUMENT"},
+    "status": "signed",
+    "note": "缺必填 expr"
+  },
+  {
+    "id": "math-calc-r3",
+    "action": "calc_eval",
+    "params": {"expr": "1 / 0"},
+    "expect": {"success": false, "codeContains": "DIVISION_BY_ZERO"},
+    "status": "signed",
+    "note": "除零拒绝码"
+  },
+  {
+    "id": "math-unit-01",
+    "action": "unit_convert",
+    "params": {"value": 100, "from": "km/h", "to": "m/s"},
+    "expect": {"success": true, "numericValue": 27.7778, "toUnit": "m/s"},
+    "status": "signed",
+    "note": "基础换算（数值容差 1e-3）"
+  },
+  {
+    "id": "math-unit-r1",
+    "action": "unit_convert",
+    "params": {"value": 1, "from": "km/s", "to": "m/s"},
+    "expect": {"success": false, "codeContains": "UNKNOWN_UNIT"},
+    "status": "signed",
+    "note": "未知单位（回 candidates 自愈）"
+  },
+  {
+    "id": "math-unit-r2",
+    "action": "unit_convert",
+    "params": {"value": 1, "from": "km", "to": "s"},
+    "expect": {"success": false, "codeContains": "DIMENSION_MISMATCH"},
+    "status": "signed",
+    "note": "量纲不匹配拒绝码"
+  },
+  {
+    "id": "math-list-01",
+    "action": "unit_list",
+    "params": {},
+    "expect": {"success": true, "dimensionsCount": 11},
+    "status": "signed",
+    "note": "无参返回量纲概览（11 类）"
+  },
+  {
+    "id": "math-list-02",
+    "action": "unit_list",
+    "params": {"dimension": "speed"},
+    "expect": {"success": true, "dimension": "speed", "baseUnit": "m/s"},
+    "status": "signed",
+    "note": "带 dimension 展开单位元数据"
+  },
+  {
+    "id": "math-stats-01",
+    "action": "list_stats",
+    "params": {"values": [1, 2, 3, 4], "op": "mean"},
+    "expect": {"success": true, "numericValue": 2.5},
+    "status": "signed",
+    "note": "基础统计 mean"
+  },
+  {
+    "id": "math-stats-02",
+    "action": "list_stats",
+    "params": {"values": [3, "0.999999999999999999", 1], "op": "max"},
+    "expect": {"success": true, "result": "3", "index": 0},
+    "status": "signed",
+    "note": "高精度数字串 Decimal 比较 + 首达下标"
+  },
+  {
+    "id": "math-stats-r1",
+    "action": "list_stats",
+    "params": {"values": [], "op": "mean"},
+    "expect": {"success": false, "codeContains": "MISSING_ARGUMENT"},
+    "status": "signed",
+    "note": "空列表按缺参拒绝（非空数组要求）"
+  },
+  {
+    "id": "math-stats-r2",
+    "action": "list_stats",
+    "params": {"values": [1, 2], "op": "no_such_op"},
+    "expect": {"success": false, "codeContains": "INVALID_ARGUMENT"},
+    "status": "signed",
+    "note": "op 非法拒绝码"
+  }
+]

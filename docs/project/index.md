@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-11-10
+updated: 2026-11-11
 ---
 
 # goodTools · 功能 → 代码落点索引
@@ -23,7 +23,7 @@ updated: 2026-11-10
 | 运行时/装配 | 单点装配、前台保活、Binder 生产通道、HTTP 调试通道 | `app/src/main/kotlin/com/goodhub/goodtools/{GoodToolsRuntime,McpForegroundService,McpBinderService,MainActivity}.kt` | `GoodToolsRuntime` 单点装配全部端口（HTTP 与 Binder 共用 `buildDefaultToolFace`）；Binder 直连 `:core`（`McpServer.handleJsonRpc`），零鉴权随调随起 |
 | UI 层 | 三 Tab 壳 + 四域子页 + 设置/状态/能力页 + 共用组件/主题 | `app/src/main/kotlin/com/goodhub/goodtools/{AppShell,AppTheme,AppComponents,StatusScreen,CapabilitiesScreen,SettingsScreen,SettingsCards,CalculatorScreen,CalendarScreen,CalendarCards,WeatherScreen,WeatherCards,GeoScreen,GeoCards}.kt` | token 唯一出处 = `AppTheme.kt`（`AppPalette`/`AppType`/`AppDimens`，零魔法值）；计算器 = 区块草稿台（IME Guard / 粘贴裂变 `CalcFission`，>30 行确认 + 单次撤销）；日历 = 三档同构无限滚动（`CalIndexMath`：月/年/年份块，甩出放大 + 点按缩进）+ 密度点；视觉规范 SSOT = `project/ui-design.md` |
 | 平台源 | 定位（FusedLocation + 罗盘）/ 系统日历 / 凭证 / KV | `app/src/main/kotlin/com/goodhub/goodtools/{AndroidLocationSensor,AndroidSystemCalendarPort,AndroidSettingsKv,KeystoreSecretStore}.kt`、`app/src/main/AndroidManifest.xml` | 定位缺权限 fail-closed 返 null 打 [LOC] 日志；compass = TYPE_ROTATION_VECTOR 惰性监听 + 方位角缓存；系统日历缺权限抛 `CalendarFeedException` 由合并层转 warnings |
-| 测试 | 内核 + 壳单测（无设备可跑） | `core/src/test/kotlin/**`（514 例）、`app/src/test/kotlin/**`（SettingsPort/WeatherCityPort/CalcFission/CalIndexMath） | 门禁 `./gradlew :app:testDebugUnitTest :core:test` 全绿 |
+| 测试 | 内核 + 壳单测（无设备可跑） | `core/src/test/kotlin/**`（544 例）、`app/src/test/kotlin/**`（30 例：SettingsPort/WeatherCityPort/CalcFission/CalIndexMath/更新域） | 门禁 `./gradlew :app:testDebugUnitTest :core:test` 全绿；计数口径 = `@Test` 注解实扫 |
 
 ## 2. 文档落点
 
@@ -38,7 +38,7 @@ updated: 2026-11-10
 | 天气能力 | `docs/product/weather.md` | active |
 | UI 开发规范（用户层） | `docs/project/ui-design.md` | active |
 | 控制台 UI 落地设计（人前端页面规格与接缝） | `docs/project/ui-console.md` | active |
-| 原生迁移计划（策略 A 执行与阶段 3 切换记录） | `docs/project/native-migration-plan.md` | done（阶段 3 已执行，Flutter 环境退役） |
+| 原生迁移计划（策略 A 执行与阶段 3 切换记录） | `docs/project/native-migration-plan.md` | active（阶段 3 已执行，Flutter 环境退役） |
 
 > 三处同步纪律：本表 + `docs/README.md` + goodTools-docs 域表（goodTools-docs 维护协议）。
 

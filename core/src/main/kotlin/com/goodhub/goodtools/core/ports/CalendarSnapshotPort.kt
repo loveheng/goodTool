@@ -9,6 +9,7 @@ import com.goodhub.goodtools.core.calendar.CalendarFeedProvider
 import com.goodhub.goodtools.core.calendar.CalendarMarker
 import com.goodhub.goodtools.core.calendar.CalendarMarkerStore
 import com.goodhub.goodtools.core.calendar.DateMath
+import com.goodhub.goodtools.core.calendar.K_SYSTEM_CALENDAR_FEED_ID
 
 /** 事件只读视图（时间串已按全天 / 定时归一，UI 不二次解析）。 */
 data class EventView(
@@ -57,6 +58,27 @@ data class DayDensityView(
 ) {
     val total: Int get() = eventCount + markerCount
 }
+
+/** 订阅源只读视图（设置页 S1 订阅源卡数据面，含上次同步与子源状态）。 */
+data class FeedView(
+    val id: String,
+    val name: String,
+    val url: String,
+    val refreshMin: Int,
+    val lastSyncTime: String?,
+    val status: String,
+)
+
+/** 月总览视图（L6 告警行数据面）：当月子源 warnings 聚合 + 事件/标记计数。 */
+data class MonthOverviewView(
+    val year: Int,
+    val month: Int,
+    val warnings: List<String> = emptyList(),
+    val eventCount: Int = 0,
+    val markerCount: Int = 0,
+    val errorCode: String? = null,
+    val message: String? = null,
+)
 
 class CalendarSnapshotPort(
     private val feeds: CalendarFeedProvider,
@@ -141,6 +163,64 @@ class CalendarSnapshotPort(
             cursor = cursor.plusDays(1)
         }
         return out
+    }
+
+    /** 订阅源列表（S1 设置卡读面）：仅 ICS 订阅源（system 伪源非可订阅项，过滤），
+     *  类型化透出 [CalendarFeed] 字段（含上次同步）。 */
+    fun feedsList(): List<FeedView> = feeds.feeds()
+        .filter { it.id != K_SYSTEM_CALENDAR_FEED_ID }
+        .map { f ->
+            FeedView(
+                id = f.id,
+                name = f.name,
+                url = f.url,
+                refreshMin = f.refreshMin,
+                lastSyncTime = f.lastSyncTime,
+                status = f.status,
+            )
+        }
+
+    /**
+     * 月总览（L6 告警行数据面）：当月子源 warnings 聚合（去重保序）+ 事件/标记计数。
+     * 三态由 UI 派生：errorCode != null → 错误态；无警告且计数为 0 → 空态。
+     */
+    fun monthOverview(year: Int, month: Int): MonthOverviewView {
+        if (year !in 1..9999 || month !in 1..12) {
+            return MonthOverviewView(
+                year = year,
+                month = month,
+                errorCode = "ERR_INVALID_ARGUMENT",
+                message = "月份须为 year 1..9999 与 month 1..12：$year-$month",
+            )
+        }
+        val start = java.time.LocalDate.of(year, month, 1)
+        val end = start.withDayOfMonth(start.lengthOfMonth())
+        return try {
+            val result = feeds.query(
+                rangeStart = start.toString(),
+                rangeEnd = end.toString(),
+                includeSystem = true,
+            )
+            val markerList = try {
+                markers.list(rangeStart = start.toString(), rangeEnd = end.toString())
+            } catch (_: Exception) {
+                emptyList()
+            }
+            MonthOverviewView(
+                year = year,
+                month = month,
+                warnings = LinkedHashSet(result.warnings.map { w ->
+                    val code = w["code"]?.toString() ?: "ERR_CALENDAR_UNKNOWN"
+                    val message = w["message"]?.toString() ?: ""
+                    "$code：$message"
+                }).toList(),
+                eventCount = result.events.size,
+                markerCount = markerList.size,
+            )
+        } catch (e: CalendarFeedException) {
+            // 源层失败转类型化错误视图（fail-visible），不返回空警告假装「无告警」。
+            MonthOverviewView(year = year, month = month, errorCode = e.code, message = e.message)
+        }
     }
 
     private fun CalendarEvent.toView() = EventView(

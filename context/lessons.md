@@ -2,8 +2,8 @@
 dev-loop: lessons
 format: v1
 epic: global
-total-merged: 4
-last-merge: 2026-11-10
+total-merged: 5
+last-merge: 2026-11-11
 ---
 
 # lessons
@@ -102,4 +102,13 @@ last-merge: 2026-11-10
 
 **纯 JVM 模块 HTTP 传输层禁押 JDK 专有 API 与第三方内嵌 server** — 现象: 纯 JVM 模块的 HTTP 传输层三连败——① com.sun.net.httpserver（JDK 内置）真机 NoClassDefFoundError 闪退；② NanoHTTPD 2.3.1 hostname 被引擎忽略、必然绑全接口（*：port），违反「仅绑回环」拍板；③ smart-http 1.1.21 在 Android 监听存在但 accept 永不派发（无声挂起），另 h2c Upgrade 请求触发内部 NPE | 根因: ①「JVM 测试全绿」掩盖 Android 运行时 API 差异——com.sun.* 与 NIO AIO（AsynchronousChannelGroup）在 ART 均不可用；② 第三方内嵌 server 的平台兼容性与绑定面未经真机实证，README 承诺不可信；③ JDK HttpClient 默认发 h2c Upgrade，smart-http 标记 HTTP_2 类型但实现烂尾 | 处置: HTTP 传输层定版自研 mini HTTP（java.net ServerSocket 阻塞 BIO、仅绑回环、零依赖，HTTP/1.1 + Content-Length + keep-alive + Expect:100-continue）；测试客户端强制 HTTP/1.1 | 回归: 真机走查 #4 全链（bind ::ffff:127.0.0.1 + 401/200/202/错误模型化）(Ref: native-migration)
 
+## ui-rewrite（R8/Release 变体  2026-11-11 归并）
+
+**纯 JVM 单测全绿掩盖 Android 运行期缺失 API（java.net.http）** — 现象: R8 minifyReleaseWithR8 报 Missing class java.net.http.*，天气/高德/ICS/自更新出网四处全部走 SimpleHttp 的 JDK HttpClient | 根因: java.net.http 只存在桌面 JDK，Android ART 无此包；纯 JVM 单测全绿掩盖运行期 NoClassDefFoundError（与 com.sun.net.httpserver 同类） | 处置: SimpleHttp 与 UpdateService.downloadApk 统一改 HttpURLConnection（手动 gzip 解压、禁自动重定向、读 4xx 错误体），超时统一抛本仓 HttpTimeoutException | 回归: 出网四域单测全绿 + assembleRelease 含 R8 全绿 + 真机 G0 门复验出网四处 (Ref: ui-rewrite)
+
+**debugImplementation 依赖禁被主源码直接 import（Release 变体从未编译过）** — 现象: :app:assembleRelease 报 Unresolved reference 'appdebugbridge'（5 处 import / 6 处符号） | 根因: app-debug-bridge 是 debugImplementation 依赖，主源码 GoodToolsApp.kt 直接 import 其类，release sourceSet 编译期无该类；日常只跑 Debug 包与 :core:test 掩盖了 Release 变体从未编译通过 | 处置: 桥接实现拆到 app/src/debug 与 app/src/release 两个 sourceSet（release 空实现），主源码只调 DebugBridgeInstaller.install，零引用桥接类 | 回归: ./gradlew :app:assembleRelease 全绿（pre-commit-gate 增 Release 编译门禁后纳入） (Ref: ui-rewrite)
+
 ## 待归并（inbox）
+
+（空）
+

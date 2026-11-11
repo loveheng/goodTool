@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-11-10
+updated: 2026-11-11
 ---
 
 # goodTools · 工程规范（Engineering Specification / 架构契约 SSOT）
@@ -102,6 +102,7 @@ Compose UI、前台服务（`McpForegroundService`）、`McpServer` HTTP/Binder 
 
 - **主线程**：Compose UI、`CommandGateway` 串行写队列、状态机——只做轻量状态驱动与渲染调度，禁止大 JSON 解析、密集正则、大文件 IO。
 - **后台线程（CPU/IO 密集强制离主线程）**：坐标抽稀、签名运算、日历密度区间查询、网络 I/O 等（`app/` 侧后台线程 + Handler 回主线程为现行范式，`Dispatchers` 迁移允许）。**CPU 密集任务必须带执行超时**（防正则灾难回溯拖死主线程）。
+- **同步端口调用纪律（v2 地基基线）**：`:core` 端口为**同步签名**（拍板口径，不翻签名），其中含 I/O 的端口（`SettingsKv`/Store/`IcsFeedProvider`/`UpdateService` 等任何触磁盘或出网的实现）**禁在主线程直调**——UI 层一律经 ViewModel/协程在 `Dispatchers.IO` 上调用，`runBlocking` 只允许出现在适配器内部（如 `AndroidSettingsKv` 的 DataStore 同步适配）与 JVM 单测，禁散落在 UI/VM 代码。纯内存端口（`CalculatorPort`/`GeoPort` 等）不受此限。
 
 ### 3.2 写安全（Write Safety）
 
@@ -163,6 +164,35 @@ val result = if (sub.isWrite) SubActionResult.success(commandGateway.dispatch(su
 - **Actor 输出统一为信封**：`{'success': bool, ...}` 首条 text JSON；失败附 `error: {code, message, suggestion?}`。派生据此 `isError = !success`——否则业务失败（如 URL 被 SSRF 护栏拒绝）对客户端表现为「调用成功」。
 - **失败信封必须走 `structuredError` 构造**：裸构造的 `errorCode` 为 null，前缀拼接会**替换掉**原 JSON 信封，自愈字段随之丢失（实测踩坑，已有单测钉死）。
 - Actor（装配层）仍须对安全关键项（URL 护栏）做**防御性复检**：装配路径若绕过子操作 `validate`，Actor 是最后一道闸。
+
+### 3.4 Kotlin 正则护栏（K1–K6，S1-2 机械防线）
+
+> 本节是 K1–K6 的**规则正文（唯一事实源）**；脚本 `scripts/agent-tools/arch-guard.sh` 只镜像本节，不立法——改规则先改这里，再同步脚本。扫描范围 = 改动 `.kt` 文件（app/core）；每条违规逐条报 `文件:行号`。
+
+| 规则 | 范围 | 内容 | 镜像正则要点 |
+|---|---|---|---|
+| **K1** UI 不触达 KV/传输 | `app/src/main`（排除 `GoodToolsRuntime.kt`/`GoodToolsApp.kt`/`AndroidSettingsKv.kt` 装配与适配层） | UI 代码禁直接 import/引用 `SettingsKv`、`SecretStore`、`SimpleHttp`、`HttpTransport`——数据访问一律走 `SettingsRepository`/typed Port（R5/R2 红线的正则镜像） | `\b(SettingsKv|SecretStore|SimpleHttp|HttpTransport)\b` |
+| **K2** 禁裸 dp/sp 魔数 | `app/src/main`（Compose 文件） | 字面量直缀 `.dp`/`.sp` 禁用，尺寸/字号一律经 `AppTheme` 令牌（令牌文件自身豁免） | `\b\d+(\.\d+)?\.(dp|sp)\b`（`AppTheme.kt`/`AppComponents.kt`/令牌文件豁免） |
+| **K3** 禁裸 Thread/GlobalScope | 全部 `.kt` | 页级/内核异步禁裸 `Thread(`、`GlobalScope.`——经协程/VM/网关队列（禁止清单④） | `\bThread\(|\bGlobalScope\b` |
+| **K4** Composable 不持 Context | `app/src/main`（Compose 文件） | `@Composable` 函数参数禁收 `Context`/`Activity`（`LocalContext.current` 局部使用不拦，参数表与成员持有一律拦） | `\b(Context|Activity)\b` 出现在 `@Composable` 函数签名行 |
+| **K5** 只读状态外露 | 全部 `.kt` | 禁 public 可变状态外露——`MutableStateFlow` 属性须 private，对外只曝 `StateFlow` | 非 private 声明行含 `MutableStateFlow` |
+| **K6** 端口签名不变 | `core/src/main/.../core/ports/` | 端口文件的 `fun` 签名行与冻结基线比对，签名行增删改即违规（契约冻结载体） | 对 `ports/*.kt` 抓 `fun \w+\(...` 签名行集做 diff（基线 = `scripts/agent-tools/port-signatures.txt`，再生须人工确认） |
+
+- **契约边界**：K6 基线再生 = 契约变更，走契约评审（`contract-freeze.md` §6）；其余五条允许行内 `// arch-guard: allow K<n> <理由>` 抑制（必须带理由，逐行生效）。
+- **`--json`**：stdout 恒一行 JSON 结论（`{"status":"OK|FAIL",...}`），明细走 stderr；**`--self-test`**：内嵌 K1–K6 坏样本金丝雀，证明「能抓到坏」，离线可跑。
+
+### 3.5 类型级护栏四条（S1-3，随 UI v2 生效）
+
+> 正则层（§3.4）之上的**结构断言**，机械实现 = `app/src/test/.../TypeGuardTest.kt`（源码扫描型 JUnit，随 `:app:testDebugUnitTest` 门禁跑）；规则正文在本文，测试只镜像不立法。
+
+| 规则 | 范围 | 内容 | 机械断言 |
+|---|---|---|---|
+| **T1** UI 依赖方向 | `app/src/main` UI 层（豁免 = 装配层 `GoodToolsRuntime/GoodToolsApp` + 平台适配 `Android*/Amap*/Keystore*/Update*` + 服务 `Mcp*Service` + app 层 Port 适配 `*Port.kt`） | UI 禁 import `core.mcp` 的**传输/编解码/Provider** 类（`HttpTransport` `JsonRpc` `McpServer` `Jsons` `SecretStore` `SettingsKv` `QWeatherProvider` `GeoProvider` `WeatherProvider`）——数据常量/端口接口/类型化投影（`SettingsKeys`/`LocationSensorProvider`/`McpController` 等）放行 | import 行符号集比对 |
+| **T2** ViewModel 只读状态 | `*ViewModel.kt` | VM 对外只曝只读 `StateFlow`，禁非 private 的 `MutableStateFlow` 属性 | 声明行扫描 |
+| **T3** Composable 不直调 Repository | UI 层（同 T1 豁免） | Compose UI 禁 import `Repository`/`Store`/`Actor` 后缀的服务存储类型（`SettingsRepository`、`core.service` 的 Store/Actor 等）——读走 typed Port 快照，写走 `dispatchUser`（R1/R5 的类型镜像；投影数据类如 `UserSettingsSnapshot`/`WeatherCity` 放行） | import 行符号后缀比对 |
+| **T4** 端口层零 Android | `core/ports/` | 端口文件禁 `import android.*`（R4 的 ports 层显式镜像；`:core` 整体零 Android 由编译期锁死） | import 行扫描 |
+
+- 存量豁免为空即现状已合规；规则生效后新增违例一律红灯修结构，不走行内抑制（正则层的 `arch-guard: allow` 不适用于 T1–T4）。
 
 ## 4. 容错、熔断与降级（Fault Tolerance & Degradation）
 

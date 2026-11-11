@@ -1,0 +1,43 @@
+## CalculatorPort.kt
+fun eval(expression: String): CalcView {
+fun convert(value: Double, from: String, to: String): CalcView {
+fun evalLine(rawLine: String, ans: String? = null): CalcView? {
+## CalendarPort.kt
+fun dayFacts(date: String): DayFacts {
+fun monthFacts(year: Int, month: Int): List<DayFacts> {
+fun monthGrid(year: Int, month: Int, firstDayOfWeek: Int = 1): List<CalendarDayCell> {
+## CalendarSnapshotPort.kt
+fun snapshot(date: String): CalendarSnapshotView {
+fun density(rangeStart: String, rangeEnd: String): List<DayDensityView> {
+fun bucket(date: String): IntArray? {
+fun feedsList(): List<FeedView> = feeds.feeds()
+fun monthOverview(year: Int, month: Int): MonthOverviewView {
+## GeoLastLocationPort.kt
+fun read(): LastLocation? {
+fun save(lat: Double, lng: Double) =
+fun bind(repository: SettingsRepository, gateway: CommandGateway, kv: com.goodhub.goodtools.core.mcp.SettingsKv) =
+## GeoLbsPort.kt
+fun parsePolyline(raw: String?): List<PortLatLng> {
+fun parseLoc(raw: String?): Pair<Double, Double>? {
+fun districtOf(m: Map<*, *>): String? {
+fun locQuery(p: GeoPoint): String = "%.6f,%.6f".format(p.lng, p.lat)
+fun num(v: Any?): Double? = when (v) {
+## GeoPort.kt
+fun convertPoint(lat: Double, lng: Double): GeoView {
+fun distance(lat1: Double, lng1: Double, lat2: Double, lng2: Double): GeoView {
+fun valid(lat: Double, lng: Double): Boolean =
+fun fromFavorite(p: FavoritePlace) = FavoritePlaceView(
+fun listFrom(places: List<FavoritePlace>) = places.map { fromFavorite(it) }
+fun groupFavoritesByFolder(places: List<FavoritePlaceView>): List<FavoriteFolderGroup> {
+fun staticMapUrl(
+## WeatherPort.kt
+fun forecast(
+fun searchCity(query: String): CitySearchView =
+fun lookupCityByCoords(lat: Double, lng: Double): CitySearchView =
+fun toSearchView(r: CitySearchResult): CitySearchView {
+fun toNow(raw: Map<String, Any?>?): WeatherNowView? {
+fun s(k: String): String? {
+fun toDay(raw: Map<String, Any?>): WeatherDayView {
+fun s(k: String): String? {
+fun toAlert(raw: Map<String, Any?>): WeatherAlertView {
+fun s(k: String): String? {

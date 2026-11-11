@@ -551,7 +551,7 @@ class QWeatherProvider(
         val url = buildUri(scheme, host, port, path, query + mapOf("key" to key))
         val resp: SimpleResp = try {
             SimpleHttp.get(url, QWEATHER_REQUEST_TIMEOUT_MS)
-        } catch (e: java.net.http.HttpTimeoutException) {
+        } catch (e: com.goodhub.goodtools.core.http.HttpTimeoutException) {
             throw WeatherFail(WeatherErr.network, "和风请求超时", "检查网络连接后重试")
         } catch (e: Exception) {
             throw WeatherFail(

@@ -49,7 +49,7 @@ class AmapHttpProvider(
         val resp: SimpleResp
         try {
             resp = SimpleHttp.get(url, AMAP_REQUEST_TIMEOUT_MS)
-        } catch (e: java.net.http.HttpTimeoutException) {
+        } catch (e: com.goodhub.goodtools.core.http.HttpTimeoutException) {
             throw GeoHttpException("ERR_AMAP_TIMEOUT", "高德请求超时")
         } catch (e: Exception) {
             throw GeoHttpException("ERR_AMAP_NETWORK", "网络不可达：${e.message ?: e::class.simpleName}")

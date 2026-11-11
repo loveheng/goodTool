@@ -68,6 +68,14 @@ val amapNativeKey = envDefault("amapNativeKey", "AMAP_NATIVE_KEY")
 val qweatherDefaultHost = envDefault("qweatherDefaultHost", "QWEATHER_DEFAULT_HOST")
 val qweatherDefaultKey = envDefault("qweatherDefaultKey", "QWEATHER_DEFAULT_KEY")
 val qweatherDefaultProjectId = envDefault("qweatherDefaultProjectId", "QWEATHER_DEFAULT_PROJECT_ID")
+val updateSourceUrl = envDefault("updateSourceUrl", "UPDATE_SOURCE_URL")
+
+// release 签名（前置待办：正式发布前配自有签名）。凭据全部经仓库根 .env 注入，
+// 禁入仓禁入日志。RELEASE_STORE_FILE 为空 = 未配置，release 维持 unsigned（仍可构建）。
+val releaseStoreFile = envDefault("releaseStoreFile", "RELEASE_STORE_FILE")
+val releaseStorePassword = envDefault("releaseStorePassword", "RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = envDefault("releaseKeyAlias", "RELEASE_KEY_ALIAS")
+val releaseKeyPassword = envDefault("releaseKeyPassword", "RELEASE_KEY_PASSWORD")
 
 android {
     namespace = "com.goodhub.goodtools"
@@ -88,17 +96,46 @@ android {
             "QWEATHER_DEFAULT_PROJECT_ID",
             "\"${buildConfigLiteral(qweatherDefaultProjectId)}\"",
         )
+        // R2 自更新默认源（编译期注入；空串 = 未配置，更新检查 fail-closed 出提示）。
+        buildConfigField("String", "UPDATE_SOURCE_URL", "\"${buildConfigLiteral(updateSourceUrl)}\"")
+    }
+
+    signingConfigs {
+        if (releaseStoreFile.isNotBlank()) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // S0-1：Release 是唯一发布质量代表。SDK AAR 与高德 AAR 实测均无 consumer
+            // rules，keep 规则由 app/proguard-rules.pro 显式配死；资源缩减暂不开启，
+            // 待 G0 真机门通过后按实际反射面收窄规则再评估（不静默放行）。
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (releaseStoreFile.isNotBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // Compose-only 工程不依赖 Fragment，ActivityResultLauncher 直接挂 ComponentActivity 时
+    // InvalidFragmentVersionForActivityResult 为误报（规则假设存在 < 1.3.0 的 Fragment 依赖）。
+    lint {
+        disable += "InvalidFragmentVersionForActivityResult"
     }
 
     compileOptions {
@@ -130,6 +167,11 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+    // Preferences DataStore（MAD 裁决③ 2026-11-11：接管 SharedPreferences 设置持久化；
+    // 端口签名不动——SettingsKv 同步面经 runBlocking(IO) 适配，旧 goodtools_settings
+    // 一次性迁移进 DataStore）。纯 Android 库，仅 :app 适配层使用（R4 :core 不碰）。
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // :app 端口层 JVM 单测（与 :core 共用 JUnit5 BOM，无设备可跑）。
     testImplementation(platform("org.junit:junit-bom:5.10.2"))

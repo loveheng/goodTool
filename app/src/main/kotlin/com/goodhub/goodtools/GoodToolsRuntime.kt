@@ -43,6 +43,10 @@ import com.goodhub.goodtools.core.service.KvWeatherCityStore
 import com.goodhub.goodtools.core.service.SettingsActors
 import com.goodhub.goodtools.core.service.SettingsRepository
 import com.goodhub.goodtools.core.service.WeatherCityActors
+import com.goodhub.goodtools.core.service.registerCalendarUserActors
+import com.goodhub.goodtools.core.update.RemoteConfigStore
+import com.goodhub.goodtools.core.update.UpdateService
+import java.io.File
 
 class GoodToolsRuntime(private val context: Context) {
 
@@ -163,6 +167,22 @@ class GoodToolsRuntime(private val context: Context) {
     /** 两条通道共用的唯一工具面实例。 */
     val toolFace: McpToolFace by lazy { buildToolFace() }
 
+    /** R2 自更新服务：源 = 用户显式配置优先、BuildConfig.UPDATE_SOURCE_URL 回落（可空）。 */
+    val updateService: UpdateService by lazy {
+        UpdateService(kv, defaultSourceUrl = BuildConfig.UPDATE_SOURCE_URL)
+    }
+
+    /** 更新包落盘目录（下载/安装/远程配置缓存共用）。 */
+    val updateDir: File by lazy { File(context.filesDir, "updates").apply { mkdirs() } }
+
+    /** 远程配置热更缓存：启动读缓存，检查更新成功后写回。 */
+    val remoteConfigStore: RemoteConfigStore by lazy {
+        RemoteConfigStore().also { it.load(updateDir) }
+    }
+
+    /** 系统安装器会话通道（「安装未知应用」授权前置，运行时引导）。 */
+    val updateInstaller: UpdateInstaller by lazy { UpdateInstaller(context) }
+
     /** HTTP 调试通道：token/开关持久化 + 回环监听 + 前台保活宿主注入。 */
     val controller: McpController by lazy {
         McpController(
@@ -186,6 +206,8 @@ class GoodToolsRuntime(private val context: Context) {
         val cities = weatherCityStore
         WeatherCityActors(cities, cities).register(gateway)
         GeoLastLocationActor(kv).register(gateway)
+        // S1 ICS 订阅源卡写面：订阅/退订/刷新走用户侧注册表（AI 不可触达，信任模型）。
+        registerCalendarUserActors(gateway, kv = kv, feeds = calendarFeeds)
     }
 
     /** 仅由前台 Activity 调用：恢复上次 HTTP 服务开关（Binder 通道不需要本控）。 */

@@ -63,6 +63,10 @@ interface LocationSensorProvider {
 
     /** 磁力计航向；无硬件返回 null（不抛）。 */
     fun compass(): CompassReading?
+
+    /** 释放磁力计监听（与 [compass] 的惰性接线成对）：宿主页面离场时调用，
+     *  防止常驻进程下旋转矢量传感器流式回调持续耗电。默认空实现（无接线的实现免覆盖）。 */
+    fun releaseCompass() {}
 }
 
 /** 默认空实现：无传感器时返回 null（UI 展示授权引导卡，不闪退）。 */

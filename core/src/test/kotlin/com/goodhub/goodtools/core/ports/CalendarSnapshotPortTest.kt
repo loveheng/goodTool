@@ -123,4 +123,106 @@ class CalendarSnapshotPortTest {
         assertEquals(CalendarErr.sourceUnavailable, view.errorCode)
         assertTrue(view.events.isEmpty())
     }
+
+    // ---- feedsList（S1 订阅源卡读面）----
+
+    private class FeedsIcs(private val feeds: List<CalendarFeed>) : CalendarFeedProvider {
+        override fun query(
+            rangeStart: String,
+            rangeEnd: String,
+            timezone: String?,
+            feedIds: List<String>?,
+            includeSystem: Boolean,
+        ): CalendarQueryResult = CalendarQueryResult(emptyList())
+
+        override fun feeds(): List<CalendarFeed> = feeds
+        override fun refresh(feedId: String?): Int = 0
+    }
+
+    private fun portWithFeeds(ics: CalendarFeedProvider): CalendarSnapshotPort =
+        CalendarSnapshotPort(
+            feeds = CompositeCalendarProvider(ics, system = FakeSystem(), maskPiiEnabled = { true }),
+            markers = InMemoryMarkerStore(),
+        )
+
+    @Test
+    fun `feedsList 透出订阅源类型化字段含上次同步`() {
+        val ics = FeedsIcs(
+            listOf(
+                CalendarFeed(
+                    id = "feed_a1",
+                    name = "工作日历",
+                    url = "https://cal.example/work.ics",
+                    refreshMin = 720,
+                    lastSyncTime = "2026-11-11T08:00:00Z",
+                    status = "ok",
+                ),
+            ),
+        )
+        val feeds = portWithFeeds(ics).feedsList()
+        assertEquals(1, feeds.size)
+        val f = feeds.single()
+        assertEquals("feed_a1", f.id)
+        assertEquals("工作日历", f.name)
+        assertEquals("https://cal.example/work.ics", f.url)
+        assertEquals(720, f.refreshMin)
+        assertEquals("2026-11-11T08:00:00Z", f.lastSyncTime)
+        assertEquals("ok", f.status)
+    }
+
+    @Test
+    fun `feedsList 空订阅回空列表`() {
+        assertTrue(portWithFeeds(EmptyIcs()).feedsList().isEmpty())
+    }
+
+    // ---- monthOverview（L6 告警行月总览数据面）----
+
+    @Test
+    fun `monthOverview 聚合当月 warnings 与计数`() {
+        val view = port(
+            system = FakeSystem(
+                error = CalendarFeedException(CalendarErr.permissionDenied, "READ_CALENDAR 未授权"),
+            ),
+        ).monthOverview(2026, 10)
+        assertNull(view.errorCode)
+        assertTrue(view.warnings.single().contains(CalendarErr.permissionDenied))
+        assertEquals(0, view.eventCount)
+        // 标记「纪念日」isAnnual 默认 true，按年复发落入 2026-10 → 计入
+        assertEquals(1, view.markerCount)
+    }
+
+    @Test
+    fun `monthOverview 计入当月事件与标记`() {
+        val view = port().monthOverview(2026, 10)
+        assertNull(view.errorCode)
+        assertTrue(view.warnings.isEmpty())
+        assertEquals(1, view.eventCount)
+        assertEquals(1, view.markerCount)
+    }
+
+    @Test
+    fun `monthOverview 重复 warnings 去重保序`() {
+        // 同一 warning 在 query 内只出现一次（单子源）；此处验证多日区间聚合不去重错序：
+        // 权限 denied warning 跨月查询仍只一条
+        val view = port(
+            system = FakeSystem(
+                error = CalendarFeedException(CalendarErr.permissionDenied, "READ_CALENDAR 未授权"),
+            ),
+        ).monthOverview(2026, 10)
+        assertEquals(1, view.warnings.size)
+    }
+
+    @Test
+    fun `monthOverview 非法月份回结构化错误不查源`() {
+        val view = port().monthOverview(2026, 13)
+        assertEquals("ERR_INVALID_ARGUMENT", view.errorCode)
+        assertTrue(view.warnings.isEmpty())
+    }
+
+    @Test
+    fun `monthOverview 源层异常转类型化错误不返回空警告假装成功`() {
+        val bare = CalendarSnapshotPort(NullCalendarFeedProvider(), InMemoryMarkerStore())
+        val view = bare.monthOverview(2026, 10)
+        assertEquals(CalendarErr.sourceUnavailable, view.errorCode)
+    }
 }

@@ -3,15 +3,19 @@
 
     <!-- 高德 REST / 和风 / ICS 订阅出网（:core 的 pure JVM HTTP 源）。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- 前台服务保活（Android 14 需类型权限 + foregroundServiceType）。 -->
+    <!-- 前台服务保活（Android 14 需类型权限 + foregroundServiceType）。
+         S0-3：dataSync 在 Android 15 有 6h/24h 配额，换 specialUse（带 subtype 说明），
+         避免宿主随调随起被系统回收；需 FOREGROUND_SERVICE_SPECIAL_USE 权限。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- 定位平台源（FusedLocation）：缺权限 fail-closed 返 null，不伪造坐标。 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- 系统日历平台源（CalendarContract.Instances）：缺权限 fail-closed 出 warnings。 -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
+    <!-- R2 自更新：PackageInstaller 会话通道需要「安装未知应用」授权（运行时引导）。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
     <!-- goodhub 本地 Binder 插件契约：signature 权限护门，宿主同签名 app 才可调起。
          发现靠 intent action + SERVER_ID/SERVER_TITLE meta-data（非包名约定）。 -->
@@ -43,10 +47,16 @@
             </intent-filter>
         </activity>
 
+        <!-- S0-3：specialUse FGS（带 subtype 说明）；前台通知需 POST_NOTIFICATIONS，
+             运行时权限申请见 MainActivity.ensureNotificationPermission。 -->
         <service
             android:name=".McpForegroundService"
-            android:foregroundServiceType="dataSync"
-            android:exported="false" />
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="运行本地 MCP 服务端，供宿主 goodHub 经 Binder 拉起常驻工具面" />
+        </service>
 
         <service
             android:name=".McpBinderService"

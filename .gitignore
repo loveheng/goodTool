@@ -23,13 +23,8 @@ migrate_working_dir/
 # is commented out by default.
 #.vscode/
 
-# Flutter/Dart/Pub related
-**/doc/api/
-**/ios/Flutter/.last_build_id
-.dart_tool/
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
+# Gradle/Kotlin 构建产物与本机配置（另见文末 gradle 段）
+.DS_Store
 /build/
 /coverage/
 
@@ -51,3 +46,13 @@ context/CURRENT
 
 # dev-loop bp flock 锚点（进程级运行时文件，不入库）
 *.bp.lock
+
+# Gradle / AGP / Kotlin 构建产物（本机生成，禁入库）
+.gradle/
+.kotlin/
+**/build/
+.cxx/
+
+# 本机 Android SDK 路径（换机器由本地配置生成）
+local.properties
+.atomcode/

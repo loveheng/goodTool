@@ -8,7 +8,7 @@
 //   - D1 固定排序 `start → uid`；G4 事件主键 `feedId:uid` 复合键（跨源防碰撞）
 //   - E 拍板脱敏：`maskPii` 默认开 PII_MASK_PHONE_EMAIL
 //
-// **JVM 同步化**（模块 #6 裁决）；gzip 解压经 SimpleHttp（java.net.http 不自动解压）。
+// **JVM 同步化**（模块 #6 裁决）；gzip 解压经 SimpleHttp（HttpURLConnection 手动解压）。
 package com.goodhub.goodtools.core.calendar
 
 import com.goodhub.goodtools.core.ics.IcsExpander
@@ -191,7 +191,7 @@ class IcsFeedProvider(
         while (true) {
             val resp = try {
                 SimpleHttp.get(current, ICS_REQUEST_TIMEOUT_MS)
-            } catch (e: java.net.http.HttpTimeoutException) {
+            } catch (e: com.goodhub.goodtools.core.http.HttpTimeoutException) {
                 throw CalendarFeedException(
                     CalendarErr.network, "ICS 拉取超时（10s）",
                     "已自动回退上次缓存（如有）",

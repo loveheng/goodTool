@@ -3,13 +3,34 @@ dev-loop: memory
 format: v1
 epic: ui-rewrite
 kind: temp
-total-merged: 0
-last-merge: none
+total-merged: 1
+last-merge: 2026-11-11
 ---
 
 # ui-rewrite（临时）
 
-- [挂载] docs/project/ui-rewrite.md（UI v2 评估 SSOT：四根因/分页体检/四步方案）
+- [挂载] docs/project/ui-rewrite.md（UI v2 评估 SSOT：四根因/分页体检/四步方案/决策日志）
+
+## 设计与评估
+- UI v2 设计稿落盘（ui-rewrite.md §4）：旧版盘点 × 原生四根因交叉重设计——全局六不变式 + 七页逐页；设计裁决点三项（L3 裁剪/删块统一两拍/调试入口只留长按）随开工轮确认。
+- 迁移标准外评收敛：Flutter→原生通用转换标准对本仓适配度低，可捞两条（SavedStateHandle→ui-rewrite.md G1；排印基线对齐→ui-console.md §6）。
+- 迁移后验收评估与试点 playbook 落盘：docs/project/native-migration-review.md（实测/R1-R8/C1-C4/B0-B3/G0-G2/D1-D8）+ native-migration-playbook.md（本仓规则正文）；范围收敛为 S0-S3 WBS 14 任务。[SSOT修正] 旧 <评估含跨仓试点对比与就绪度> ➔ 新 <只评估本仓 + 阶段化 WBS>（Ref: ui-rewrite.md §5 决策日志）。
+
+## 技术裁决
+- Ref: ui-rewrite.md §5 决策日志（MAD 四裁决、B2 档位通过）。
+
+## 代码增量（2026-11-11）
+- R2 自更新通道移植：:core/core/update 三件（UpdateManifest+RemoteConfig / UpdateService 身份校验+流式下载 sha256 / RemoteConfigStore）+ :app UpdateInstaller（PackageInstaller）+ REQUEST_INSTALL_PACKAGES 权限 + BuildConfig.UPDATE_SOURCE_URL 注入链 + Runtime 装配；测试 14 例（更新域共 19 例）。
+- :core 增量端口：CalendarSnapshotPort.feedlist()（类型化 FeedView 过滤伪源，补注册此前未注册的订阅/退订/刷新写链路）+ monthOverview()（warnings 聚合去重，errorCode 三态派生留 UI）+8 例测试；SettingsActors/GeoLastLocationActor 已注册核实。
+- DataStore 接管 AndroidSettingsKv（MAD 裁决③）：SettingsKv 端口签名不动，runBlocking(IO) 适配 Preferences DataStore；首读一次性迁移（migrated_from_prefs 防重放，旧文件保留）；fail-visible 不静默吞；// UNCERTAIN: 真机首跑复验迁移/读写后删标。
+- 同步端口 IO 调用纪律落 coding-standards §3.1：同步签名端口含 I/O 禁主线程直调，UI 经 VM/Dispatchers.IO；runBlocking 仅限适配器内部与 JVM 单测。
+- 测试加固：RemoteConfigStore 5 例（roundtrip/缺失目录/损坏缓存/空字段/空配置）。
+
+## S0 代码层（完成）
+- S0-1：app/proguard-rules.pro 四条 keep（实证 SDK/高德 AAR 无 consumer rules）、开 R8、gradle.properties 放大堆。
+- 修复两个 Release 真实缺陷：debug 桥按 debug/release sourceSet 拆分（release 空实现）；java.net.http 出网客户端换 HttpURLConnection。
+- S0-3：FGS dataSync→specialUse（Manifest 类型+subtype+权限）+ POST_NOTIFICATIONS 运行时权限；S0-2：release-r2.sh 按签名状态解析产物、未签名拒发布；关闭 Compose 工程 InvalidFragmentVersionForActivityResult lint 误报；S0-4 勘误 ui-design.md §2/§3.2。
+- 验证：./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease → BUILD SUCCESSFUL（R8+lintVital，574 例全绿）；docs-lint ✓；release-r2.sh --json 预检 OK；产物 app-release-unsigned.apk（无 keystore 未签名，符合预期，G0 未过不发布）。
 
 ## 断点
-- [断点] 下一步：等用户裁决——是否按评估 §3.2 四步方案开工重写（前置：native-migration 走查断点的原生地图/定位/LBS 真机复验）；裁决后需拆解并考虑转正（去 temp 标）
+- [断点] 下一步：S1 六项全部完成（S1-1 契约冻结/S1-2 正则护栏/S1-3 类型护栏/S1-4 黄金向量签字/S1-6 legacy 基线 tag；S1-5 基线采集器需真机跳过待补验，G0 真机门同）；下一步：S2 三项（按 WBS）接续或提交本轮成果，等指令

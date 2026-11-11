@@ -30,3 +30,7 @@ format: v2
 - [2026-10-27] 月格事件密度点分级（1~3 枚），修 _DayCell 文档与实现不符（文档写最多3枚，实现恒1枚） (src: ai, 用户) (src: ai) (域: ui-console)
 - [2026-10-27] 事件面板条目可点展开完整描述/跳系统日历查看，只读红线内补信息出口（现描述 maxLines:2 截断不可看全文） (src: ai, 用户) (src: ai) (域: ui-console)
 - [2026-10-27] 日历补「跳转到指定日期」通道：远日期直达入口（日期选择器/输入），作为三级缩放手势之外的等价可见控件 (src: ai, 用户) (src: ai) (域: ui-console)
+- [2026-11-11] R2 自更新通道移植：lib/update/{update_service,update_manifest,installer,remote_config_store} 四件未进任何移植模块，Kotlin 侧补更新清单拉取+版本比对+APK 下载安装+R2 通道校验 (src: 用户) (域: ui-rewrite)
+- [2026-11-11] :core 增量端口三件：ICS 订阅源命令面(S1)/日历月总览端口(L6)/settings_actors+geo_last_location_actor 收尾 (src: 用户) (域: ui-rewrite)
+- [2026-11-11] DataStore 接管 AndroidSettingsKv 内核（端口签名不动，MAD 裁决③落地件） (src: 用户) (域: ui-rewrite)
+- [2026-11-11] 同步端口 IO 调用纪律落 v2 地基编码约定（VM+协程下同步端口一律 Dispatchers.IO 调，禁主线程直调） (src: 用户) (域: ui-rewrite)
