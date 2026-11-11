@@ -70,7 +70,7 @@ fun WeatherCityCard(
                 contentAlignment = Alignment.CenterEnd,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(72.dp)
+                    .height(AppDimens.space72)
                     .background(AppPalette.danger, RoundedCornerShape(AppDimens.radiusMd))
                     .padding(horizontal = AppDimens.space16)
                     .clickable(onClick = onDelete),
@@ -115,7 +115,7 @@ fun WeatherCityCard(
             },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Info, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.Info, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space16))
                 Spacer(Modifier.width(AppDimens.space8))
                 // 摘要来源：展开卡取 view，未展开卡取预热缓存（对齐旧版 _summaries）。
                 val effective = view ?: summary
@@ -185,7 +185,7 @@ private fun WeatherDetailBody(view: WeatherView) {
         Spacer(Modifier.height(AppDimens.space8))
         for (day in view.days) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                TelemetryText(day.date, modifier = Modifier.width(96.dp))
+                TelemetryText(day.date, modifier = Modifier.width(AppDimens.space96))
                 Spacer(Modifier.width(AppDimens.space8))
                 Text(day.textDay, style = AppType.compact, color = AppPalette.onSurface, modifier = Modifier.weight(1f))
                 TelemetryText(day.tempRange)
@@ -244,9 +244,9 @@ fun WeatherSearchBar(
     ) {
         Box(
             modifier = Modifier
-                .width(40.dp)
-                .height(4.dp)
-                .background(AppPalette.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
+                .width(AppDimens.space40)
+                .height(AppDimens.space4)
+                .background(AppPalette.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(AppDimens.space2))
                 .align(Alignment.CenterHorizontally),
         )
         OutlinedTextField(

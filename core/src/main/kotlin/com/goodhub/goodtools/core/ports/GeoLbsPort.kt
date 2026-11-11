@@ -13,7 +13,7 @@ import com.goodhub.goodtools.core.mcp.GeoHttpException
 /** 简单经纬度对（GCJ-02；与平台地图 SDK 的 LatLng 解耦，保持本层无 Android 依赖）。 */
 data class PortLatLng(val lat: Double, val lng: Double)
 
-/** 地点视图（地理编码 / POI 检索结果）。 */
+/** 地点视图（地理编码 / POI 检索结果）。可序列化以便 SavedStateHandle 承担进程恢复。 */
 data class PlaceView(
     val name: String,
     val lat: Double,
@@ -22,7 +22,7 @@ data class PlaceView(
     val address: String? = null,
     /** 省/市/区拼接（有则展示）。 */
     val district: String? = null,
-) {
+) : java.io.Serializable {
     /** 坐标展示串（6 位小数，对齐 GeoPointView.formatted 口径）。 */
     val formatted: String
         get() = "${"%.6f".format(lat)}, ${"%.6f".format(lng)}"

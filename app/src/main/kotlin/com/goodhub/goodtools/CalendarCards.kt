@@ -100,7 +100,7 @@ fun DayCellView(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.height(14.dp),
+            modifier = Modifier.height(AppDimens.space14),
         ) {
             if (cell.dayOfMonth == 1 && showMonthBadge) {
                 Text(
@@ -113,7 +113,7 @@ fun DayCellView(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(32.dp)
+                .size(AppDimens.space32)
                 .background(
                     if (selected) AppPalette.l1Info else Color.Transparent,
                     CircleShape,
@@ -144,13 +144,13 @@ fun DayCellView(
         // 密度点行：1..3 档（事件+标记计数映射），双通道不只靠数量——点色区分。
         if (densityLevel > 0) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.padding(top = 1.dp),
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.space2),
+                modifier = Modifier.padding(top = AppDimens.space1),
             ) {
                 for (i in 0 until densityLevel.coerceIn(1, 3)) {
                     Box(
                         Modifier
-                            .size(4.dp)
+                            .size(AppDimens.space4)
                             .background(
                                 if (cell.isWorkday) AppPalette.l1Info else AppPalette.l2Accent,
                                 CircleShape,
@@ -242,7 +242,7 @@ fun CalendarSnapshotCard(
                             )
                             .padding(vertical = AppDimens.space4),
                     ) {
-                        Column(Modifier.width(52.dp)) {
+                        Column(Modifier.width(AppDimens.space52)) {
                             TelemetryText(event.timeText)
                             val feedName = event.feedName
                             if (feedName != null) {

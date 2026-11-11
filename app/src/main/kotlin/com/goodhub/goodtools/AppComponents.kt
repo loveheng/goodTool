@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.graphicsLayer
+import com.goodhub.goodtools.ui.primitives.PanelSurface
+import com.goodhub.goodtools.ui.primitives.SheetHandle
 import kotlinx.coroutines.launch
 
 /** 外壳导航能力（等价 Flutter 的 ShellNav InheritedWidget）。 */
@@ -198,7 +200,7 @@ fun EmptyState(
 ) {
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.fillMaxWidth().heightIn(min = 88.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = AppDimens.emptyStateMinHeight),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -264,7 +266,7 @@ fun StatusDot(state: Readiness, modifier: Modifier = Modifier) {
     Text(
         shape,
         color = color,
-        fontSize = 11.sp,
+        fontSize = AppType.statusDotFontSize,
         modifier = modifier.sizeIn(minWidth = AppDimens.statusDotSize, minHeight = AppDimens.statusDotSize),
         textAlign = TextAlign.Center,
     )
@@ -320,8 +322,8 @@ fun LoadingLine(text: String = "读取中…", modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().padding(vertical = AppDimens.space8),
     ) {
         CircularProgressIndicator(
-            modifier = Modifier.size(14.dp),
-            strokeWidth = 2.dp,
+            modifier = Modifier.size(AppDimens.iconSizeSmall),
+            strokeWidth = AppDimens.space2,
             color = AppPalette.l1Info,
         )
         Text(text, style = AppType.micro, color = AppPalette.textMuted)
@@ -354,11 +356,11 @@ private val EaseOut = CubicBezierEasing(0f, 0f, 0.2f, 1f)
 @Composable
 fun BottomSheetPanel(
     modifier: Modifier = Modifier,
-    collapsedHeight: Dp = 140.dp,
-    expandedHeight: Dp = 380.dp,
+    collapsedHeight: Dp = AppDimens.space140,
+    expandedHeight: Dp = AppDimens.space380,
     requestedExpanded: Boolean? = null,
     onExpandedChange: ((Boolean) -> Unit)? = null,
-    handleContent: @Composable () -> Unit = { DefaultSheetHandle() },
+    handleContent: @Composable () -> Unit = { SheetHandle() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -380,20 +382,17 @@ fun BottomSheetPanel(
     }
 
     val currentPx = lerp(collapsedPx, expandedPx, heightAnim.value)
-    Surface(
+    // L3 原语：面板外壳统一圆角/阴影，避免各页各写一份 Surface 参数。
+    PanelSurface(
         modifier = modifier
             .fillMaxWidth()
             .height(with(density) { currentPx.toDp() }),
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        color = AppPalette.surface,
-        shadowElevation = 8.dp,
-        tonalElevation = 0.dp,
     ) {
         Column(Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
+                    .height(AppDimens.space28)
                     .draggable(
                         orientation = Orientation.Vertical,
                         state = rememberDraggableState { delta ->
@@ -430,12 +429,4 @@ fun BottomSheetPanel(
     }
 }
 
-@Composable
-private fun DefaultSheetHandle() {
-    Box(
-        Modifier
-            .width(36.dp)
-            .height(4.dp)
-            .background(AppPalette.textMuted.copy(alpha = 0.5f), RoundedCornerShape(2.dp)),
-    )
-}
+

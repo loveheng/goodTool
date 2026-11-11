@@ -110,5 +110,6 @@ last-merge: 2026-11-11
 
 ## 待归并（inbox）
 
-（空）
+- [arch-guard] 现象: K2/K3 违例逐行打印到 stderr 却仍输出 OK 且 exit 0（护栏假绿） | 根因: `grep ... | while read` 的 while 跑在管道子 shell，`report()` 里的 `VIOLATIONS++` 不会回写父 shell，末尾 `[ "$VIOLATIONS" -gt 0 ]` 恒为 0；金丝雀只校验"打印了 K<n> 明细"、未校验退出码，故自测同样漏过 | 处置: 所有检测循环改进程替换 `done < <(grep ...)` 让 while 留在主 shell；K1–K5 统一；注释行（`//`、`/*`、`*` 开头）在 check_line 豁免，K3 正则加词边界排除 `BackHandler(`；基线路径在 `cd "$ROOT"` 之前解析为 `$SELF_DIR` 绝对路径，修 `--root` 跨目录调用的 exit 2 | 回归: `toolbox run arch-guard --self-test` + 隔离坏样本目录跑 `--all --json` 断言 exit 1、好样本 exit 0；规则正文 coding-standards.md §10.2 明写"检测循环禁走 grep|while 管道" (Ref: ui-rewrite)
+- [compose-compiler] 现象: `stabilityConfigurationFile.set(...)` / `enableStrongSkippingMode.set(true)` 报 deprecated script compilation error，`stabilityConfigurationFiles.add(file(...))` 报 None of the following candidates applicable | 根因: Kotlin 2.4 Compose Gradle 插件用复数 `ListProperty<RegularFile>` 取代单文件 API，Strong Skipping 已默认开启；`add()` 只收 `RegularFile`/`Provider<out RegularFile>`，`project.file()` 返回普通 `File` 类型不匹配 | 处置: 改 `stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))`；报告开关用 `-PcomposeReports=true` 包住 `metricsDestination`/`reportsDestination`，默认关闭不拖慢编译 | 回归: `toolbox run compose-stability`（裸跑生成 + 阈值断言）与 `--self-test`；口径见 docs/project/compose-stability.md (Ref: ui-rewrite)
 

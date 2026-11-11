@@ -19,7 +19,7 @@ epic: native-migration
 - [ ] [2026-11-11] (环境) (层:L1) (重:中) S1｜S1-6 从 Git 历史补迁移前基线 tag 或 legacy-reference 归档，保持可检出供向量对拍 (src: ai)
 - [ ] [2026-11-11] (测试) (层:L4) (重:重) S2｜S2-1 12 项真机走查闭环 + 14 处 UNCERTAIN/DEGRADE 三选一收敛（实证删标 / 升 ADR / 转风险待办） (src: ai)
 - [ ] [2026-11-11] (功能) (层:L4) (重:重) S2｜S2-2 ViewModel/StateFlow + 协程替 8 处 Handler/Executors + 进程查杀/预测性返回双路径验收 (src: ai)
-- [ ] [2026-11-11] (优化) (层:L4) (重:中) S2｜S2-3 Compose 稳定性报告 + 设计系统三层（原语组件）+ Day-2 四步流水线写入 coding-standards.md (src: ai)
+- [x] [2026-11-11] (优化) (层:L4) (重:中) S2｜S2-3 Compose 稳定性报告 + 设计系统三层（原语组件）+ Day-2 四步流水线写入 coding-standards.md (src: ai)（完成：报告开关+conf 声明+G4 门禁；L1 令牌/L2 主题/L3 ui/primitives 三层贯通；§10 四步流水线+四道门禁；全量门禁绿）
 - [ ] [2026-11-11] (文档) (层:L2) (重:轻) S3｜S3-1 成本实测账 + review/playbook 转 active + lessons 归并 + ::done 结算 (src: ai)
 - [ ] [2026-10-20] (风险) app-debug-bridge 语义树对 Compose UI 锚点稀疏（collectDebugUiTree 走 View 树，仅到 ComposeView 层级）；细粒度锚点定位需后续在关键 Composable 加 semantics { contentDescription } 映射，或截图+坐标兜底 (src: ai)
 - [ ] [2026-10-20] (文档) 阶段 3 切换影响清单待执行：AGENTS.md/coding-standards.md/index.md/plan.md 的架构表述已勘误（2026-11-10），build-apk.sh 与 release-r2.sh 已切 gradle；剩余核对 docs/product/*.md 的 Flutter 实现表述是否需勘误 (src: ai)

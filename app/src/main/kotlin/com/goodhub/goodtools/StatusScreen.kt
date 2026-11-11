@@ -2,8 +2,6 @@
 // 只读状态 + 服务启停，无设置写入口；令牌点按切换全文保留 P2-10 修复。
 package com.goodhub.goodtools
 
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +24,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import com.goodhub.goodtools.core.mcp.McpCallEvent
 import com.goodhub.goodtools.core.mcp.McpController
@@ -61,13 +61,13 @@ fun McpServiceScreen(
     var regenNotice by remember { mutableStateOf<String?>(null) }
     val events = remember { mutableStateListOf<McpCallEvent>() }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    val scope = rememberCoroutineScope()
 
     DisposableEffect(controller) {
-        val main = Handler(Looper.getMainLooper())
         // 内核回调可能来自 Binder / HTTP 线程，统一切主线程再动 Compose 状态。
-        val change = McpController.Listener { main.post { revision++ } }
+        val change = McpController.Listener { scope.launch { revision++ } }
         val call = McpController.CallEventListener { event ->
-            main.post {
+            scope.launch {
                 events.add(0, event)
                 if (events.size > 20) events.removeAt(events.lastIndex)
             }
@@ -157,7 +157,7 @@ fun McpServiceScreen(
                             val error = if (starting) controller.enable() else {
                                 controller.disable(); null
                             }
-                            Handler(Looper.getMainLooper()).post {
+                            scope.launch {
                                 toggleBusy = false
                                 regenNotice = if (error == null) {
                                     if (starting) "服务已启动" else "服务已停止"
@@ -242,7 +242,7 @@ fun McpServiceScreen(
                         showRegenConfirm = false
                         Thread {
                             controller.regenerateToken()
-                            Handler(Looper.getMainLooper()).post {
+                            scope.launch {
                                 regenNotice = "令牌已重生成（旧令牌已失效）：请同步更新桌面 Agent 的令牌"
                             }
                         }.start()

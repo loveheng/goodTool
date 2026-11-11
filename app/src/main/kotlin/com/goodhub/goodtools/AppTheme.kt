@@ -36,9 +36,16 @@ object AppPalette {
     val codeBg = Color(0xFF2A2A2D)
 }
 
-/** 几何标尺：4dp 基线网格，圆角分级，宽屏限宽。 */
+/**
+ * 几何标尺（设计系统 L1 令牌层）：4dp 基线网格 + 实测档位，圆角分级，宽屏限宽。
+ * 页面/原语组件禁写裸 dp/sp 字面量（K2 机械护栏）；新增档位在此登记后再引用。
+ * 非 4 倍数的档位（6/10/14/18/34/…）为历史实测尺寸，保持单一出处不散落。
+ */
 object AppDimens {
     val grid = 4.dp
+    val space0 = 0.dp
+    val space1 = 1.dp
+    val space2 = 2.dp
     val space4 = 4.dp
     val space6 = 6.dp
     val space8 = 8.dp
@@ -46,6 +53,34 @@ object AppDimens {
     val space12 = 12.dp
     val space14 = 14.dp
     val space16 = 16.dp
+    val space18 = 18.dp
+    val space20 = 20.dp
+    val space24 = 24.dp
+    val space28 = 28.dp
+    val space32 = 32.dp
+    val space34 = 34.dp
+    val space36 = 36.dp
+    val space40 = 40.dp
+    val space44 = 44.dp
+    val space48 = 48.dp
+    val space52 = 52.dp
+    val space60 = 60.dp
+    val space72 = 72.dp
+    val space84 = 84.dp
+    val space88 = 88.dp
+    val space96 = 96.dp
+    val space120 = 120.dp
+    val space140 = 140.dp
+    val space168 = 168.dp
+    val space180 = 180.dp
+    val space190 = 190.dp
+    val space200 = 200.dp
+    val space260 = 260.dp
+    val space300 = 300.dp
+    val space380 = 380.dp
+    val space420 = 420.dp
+    val space560 = 560.dp
+
     val radiusBadge = 4.dp
     val radiusSm = 8.dp
     val radiusMd = 10.dp
@@ -55,8 +90,48 @@ object AppDimens {
     val borderWidthThin = 0.5.dp
     val contentMaxWidth = 720.dp
     val emptyStateMaxWidth = 560.dp
+    val emptyStateMinHeight = 88.dp
     val minTouchTarget = 44.dp
     val statusDotSize = 7.dp
+
+    // 组件语义令牌（原语层专用，避免页面各自解释数值）。
+    val iconSize = 16.dp
+    val iconSizeLarge = 18.dp
+    val iconSizeSmall = 14.dp
+    val roundButtonSize = 40.dp
+    val sheetHandleWidth = 36.dp
+    val sheetHandleHeight = 4.dp
+    val sheetHandleRadius = 2.dp
+    val sheetCornerRadius = 16.dp
+    val sheetElevation = 8.dp
+    val sheetHandleRowHeight = 44.dp
+    val panelRadius = 20.dp
+    val mapCanvasHeight = 260.dp
+    val panelPeekCalendar = 200.dp
+    val panelPeekGeo = 190.dp
+    val panelPeekWeather = 300.dp
+    val panelExpandedGeo = 420.dp
+    val panelExpandedWeather = 560.dp
+    val densityDotSize = 4.dp
+    val densityRowHeight = 14.dp
+    val calendarCellSize = 32.dp
+    val calendarWeekColumnWidth = 52.dp
+    val monthBandHeight = 84.dp
+    val dayFactsRowHeight = 52.dp
+    val weatherCityRowHeight = 72.dp
+    val weatherDateColumnWidth = 96.dp
+    val weatherBarWidth = 40.dp
+    val weatherBarHeight = 4.dp
+    val calculatorControlHeight = 36.dp
+    val calculatorFieldWidth = 28.dp
+    val calculatorBadgeWidth = 24.dp
+    val calculatorValueMinWidth = 72.dp
+    val calculatorValueMaxWidth = 140.dp
+    val calculatorValueReserve = 168.dp
+    val calculatorTreeIndent = 34.dp
+    val calculatorCursorWidth = 2.dp
+    val calculatorUnderlineHeight = 2.dp
+    val calculatorGhostBlockHeight = 24.dp
 }
 
 /** 双轨排印：阅读轨（系统字）/ 遥测轨（等宽），字号阶梯封闭。 */
@@ -74,6 +149,13 @@ object AppType {
     val telemetryDense = TextStyle(fontFamily = mono, fontSize = 11.sp, fontWeight = FontWeight.W400, lineHeight = 14.3.sp)
     val micro = TextStyle(fontFamily = mono, fontSize = 10.5.sp, fontWeight = FontWeight.W500, lineHeight = 13.1.sp)
     val dayNumber = TextStyle(fontFamily = reading, fontSize = 22.sp, fontWeight = FontWeight.W600, lineHeight = 27.5.sp)
+    /** 年视图 42 格日期数字（唯一超密档位）。 */
+    val yearGridDay = TextStyle(fontFamily = reading, fontSize = 7.sp, fontWeight = FontWeight.W400, lineHeight = 8.sp)
+
+    val yearGridFontSize = 7.sp
+    val yearGridLineHeight = 8.sp
+    /** 状态点符号字号（色相 + 形状双通道那枚字符）。 */
+    val statusDotFontSize = 11.sp
 }
 
 private val AppTypography = Typography(

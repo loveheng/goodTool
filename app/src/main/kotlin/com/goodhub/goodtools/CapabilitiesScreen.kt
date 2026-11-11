@@ -2,8 +2,6 @@
 // 钉选写经 SettingsPort → CommandGateway.dispatchUser（唯一写入口，AI 侧不可触达）。
 package com.goodhub.goodtools
 
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,7 +58,7 @@ fun CapabilitiesScreen(
     onMessage: (String) -> Unit = {},
 ) {
     val entries = domainEntries()
-    val main = remember { Handler(Looper.getMainLooper()) }
+    val scope = rememberCoroutineScope()
 
     var pinning by remember { mutableStateOf<String?>(null) }
     fun pin(entry: DomainEntry) {
@@ -66,7 +66,7 @@ fun CapabilitiesScreen(
         pinning = entry.domain
         Thread {
             val result = settingsPort.setHomePinnedDomain(entry.domain)
-            main.post {
+            scope.launch {
                 pinning = null
                 if (result.ok) {
                     onPinned(entry.domain)

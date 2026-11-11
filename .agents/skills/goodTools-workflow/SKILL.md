@@ -104,6 +104,7 @@ description: goodTools 工作流事实源：构建/测试/运行/发布命令唯
 ```
 
 - `docs/` 与原生工程混改时用聚合门禁按改动范围分派：`toolbox run pre-commit-gate`（pcg，原生改动自动跑 `:app:compileDebugKotlin :core:test`）；提交信息过 Conventional Commits 校验：`toolbox run commit-msg-gate`。
+- UI 层改动交付前补第四道门禁：`toolbox run compose-stability`（生成 Compose Compiler 报告 + skippable/unstable 阈值断言；`--json` 为已有报告快速预检，`--self-test` 金丝雀）。规则正文 = `docs/project/coding-standards.md` §10。
 - 一步失败即修结构，**不得申请加白名单**（只减不增）。
 
 ### 2. 本地运行与真机联调（无模拟器）

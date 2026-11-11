@@ -172,8 +172,8 @@ val result = if (sub.isWrite) SubActionResult.success(commandGateway.dispatch(su
 | 规则 | 范围 | 内容 | 镜像正则要点 |
 |---|---|---|---|
 | **K1** UI 不触达 KV/传输 | `app/src/main`（排除 `GoodToolsRuntime.kt`/`GoodToolsApp.kt`/`AndroidSettingsKv.kt` 装配与适配层） | UI 代码禁直接 import/引用 `SettingsKv`、`SecretStore`、`SimpleHttp`、`HttpTransport`——数据访问一律走 `SettingsRepository`/typed Port（R5/R2 红线的正则镜像） | `\b(SettingsKv|SecretStore|SimpleHttp|HttpTransport)\b` |
-| **K2** 禁裸 dp/sp 魔数 | `app/src/main`（Compose 文件） | 字面量直缀 `.dp`/`.sp` 禁用，尺寸/字号一律经 `AppTheme` 令牌（令牌文件自身豁免） | `\b\d+(\.\d+)?\.(dp|sp)\b`（`AppTheme.kt`/`AppComponents.kt`/令牌文件豁免） |
-| **K3** 禁裸 Thread/GlobalScope | 全部 `.kt` | 页级/内核异步禁裸 `Thread(`、`GlobalScope.`——经协程/VM/网关队列（禁止清单④） | `\bThread\(|\bGlobalScope\b` |
+| **K2** 禁裸 dp/sp 魔数 | `app/src/main`（Compose 文件） | 字面量直缀 `.dp`/`.sp` 禁用，尺寸/字号一律经 `AppTheme` 令牌（仅令牌定义文件自身豁免） | `\b\d+(\.\d+)?\.(dp|sp)\b`（`AppTheme.kt`/`Color.kt`/`Type.kt`/`Shape.kt` 豁免；S2-3 起 `AppComponents.kt` 不再豁免） |
+| **K3** 禁裸 Thread/GlobalScope/Handler | 全部 `.kt` | 页级/内核异步禁裸 `Thread(`、`GlobalScope.`、`Handler(`（Looper 主线程回切已统一迁协程/ViewModel，禁止清单④）——经协程/VM/网关队列 | `\bThread\(|\bGlobalScope\b|Handler\(` |
 | **K4** Composable 不持 Context | `app/src/main`（Compose 文件） | `@Composable` 函数参数禁收 `Context`/`Activity`（`LocalContext.current` 局部使用不拦，参数表与成员持有一律拦） | `\b(Context|Activity)\b` 出现在 `@Composable` 函数签名行 |
 | **K5** 只读状态外露 | 全部 `.kt` | 禁 public 可变状态外露——`MutableStateFlow` 属性须 private，对外只曝 `StateFlow` | 非 private 声明行含 `MutableStateFlow` |
 | **K6** 端口签名不变 | `core/src/main/.../core/ports/` | 端口文件的 `fun` 签名行与冻结基线比对，签名行增删改即违规（契约冻结载体） | 对 `ports/*.kt` 抓 `fun \w+\(...` 签名行集做 diff（基线 = `scripts/agent-tools/port-signatures.txt`，再生须人工确认） |
@@ -293,4 +293,49 @@ geo 抽稀缓存、天气缓存、>1MB 临时处理挂清理——用完即焚 +
 ## 9. 与 dev-loop 工程护栏的对齐
 
 规范变更（本文任何节实质修改）须同轮：① 刷新 `updated` 字段；② 检查机械门禁是否需同步；③ 涉及 docs/ 归属的按 goodTools-docs 维护协议三处同步；基线数据同步 [`index.md`](index.md)；workflow skill 事实面同轮刷新。
+
+## 10. Day-2 四步流水线与机械门禁
+
+### 10.1 四步流水线（新功能落地的顺序纪律）
+
+| 步 | 落点 | 动作 | 门禁 |
+|----|------|------|------|
+| 1 Domain | `:core` 纯 JVM | 纯函数 + 领域错误码，禁平台 API；期望值人工构造并签字（Dart 侧退场后无双实现对拍） | `:core:test` 全绿（基线只增不减） |
+| 2 Port | `core/ports/` | 类型化投影；含 I/O 的同步签名保持不动（K6 冻结），调用方在 `Dispatchers.IO` | 端口契约测试 + K6 签名对账 |
+| 3 UI | `:app` | ViewModel + 只读 `StateFlow` + 设计系统三层；状态提升，写经 `dispatchUser` | K1–K6 正则护栏 + T1–T4 类型护栏 + Compose 稳定性 |
+| 4 验收 | 真机 | 页面 × 状态基线对拍 + 交互对拍 | 人工签字 + `G2` |
+
+- 闸门顺序 = 护栏 → 单测 → `assembleRelease` → Binder/HTTP 双通道实测 → 基线签字；任一不过不得合入。
+- **发布纪律**：Release 是唯一发布质量代表；keep 规则分区管理、只增不减，变更随发布说明留痕。`G0`/`G1` 未过前产物 `unsigned` 不得发布。
+- **日志与隐私**：Debug 完整、Release 只留错误码与事件 ID；凭证、命令载荷、日程正文禁入任何日志；debug-bridge 仅 Debug 变体。
+- **编译速度**：`:core` 保持纯 JVM 与最小依赖；新增依赖前评估冷编译影响。Compose Compiler 报告由 `-PcomposeReports=true` 显式开启，默认关闭。
+
+### 10.2 四道机械门禁（可离线复现，不依赖真机）
+
+| 门 | 规则正文 | 机械实现 | 复现命令 | 通过判据 |
+|----|----------|----------|----------|----------|
+| G1 正则护栏 | §3.4 K1–K6 | `scripts/agent-tools/arch-guard.sh` | `toolbox run arch-guard --json` | 零违例；`--self-test` 六条坏样本全被拦 |
+| G2 类型护栏 | §3.5 T1–T4 | `app/src/test/.../TypeGuardTest.kt` | `./gradlew :app:testDebugUnitTest` | 四条类型断言全绿，豁免清单为空 |
+| G3 编译与单测 | §8.1 | Gradle 门禁 | `./gradlew :app:testDebugUnitTest :core:test` | 全绿，测试数只增不减 |
+| G4 Compose 稳定性 | §10.3 | `scripts/agent-tools/compose-stability.sh` | `toolbox run compose-stability` | skippable ≥ 基线、knownUnstable ≤ 上限 |
+
+- G1–G3 由 `toolbox run pre-commit-gate` 按改动范围分派；G4 为 manual 工具（跑一次 `--rerun-tasks` 编译），`--json` 只做已有报告的快速预检，UI 层改动交付前须裸跑一次完整生成 + 断言。
+- 门禁自身必须可信：检测循环禁走 `grep | while` 管道（子 shell 会吞掉违规计数），改进程替换 `done < <(...)`；每条 guard 带 `--self-test` 金丝雀，并须用隔离坏样本验证**退出码**真为非 0，不能只验证打印了明细。
+- 违例一律红灯修结构，禁行内抑制扩白名单（只减不增）；G4 基线数字见 [`compose-stability.md`](compose-stability.md)。
+
+### 10.3 设计系统三层与 Compose 稳定性
+
+UI 视觉资产按三层归属，禁跨层散落：
+
+| 层 | 落点 | 职责 |
+|----|------|------|
+| L1 令牌 | `AppTheme.kt`（`AppPalette` / `AppType` / `AppDimens`） | 语义色、双轨排印、几何标尺的唯一出处；新增尺寸/字号档位先登记于此 |
+| L2 主题 | `AppTheme.kt`（`GoodToolsTheme`） | 把令牌装配成 Material3 `colorScheme` / `Typography` / `Shapes` |
+| L3 原语组件 | `ui/`、`ui/primitives/` | 跨页最小可复用件（`SheetHandle` / `PanelSurface` / `RoundIconButton` 等），只吃令牌、不持业务状态 |
+
+- 页面与组件禁写裸 `.dp`/`.sp` 字面量（K2）；业务状态归 ViewModel，原语组件只收参数与 lambda。
+- **稳定性声明**：`:core` 纯 JVM 禁依赖 Compose/Android，其不可变投影无法就地加 `@Immutable`，故用 `app/compose-stability.conf` 声明为 stable；声明必须是逻辑不可变类型，可变容器或持 `Context` 的平台类禁止写入（会掩盖真实变更）。
+- 有状态控制器（如 `McpController`）保持 unstable 是预期结果，不得为凑指标声明为 stable。
+
+> 稳定性指标口径、首跑基线与不稳定参数清单见 [`compose-stability.md`](compose-stability.md)；报告产物在 `app/build/compose-metrics/`，不入库。
 

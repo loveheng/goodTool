@@ -69,7 +69,7 @@ fun WeatherScreen(
     var showAdd by remember { mutableStateOf(false) }
     // 预报天数（weather.md 口径 1~7 天；UI 提供常用 1/3/7 三档）。
     var days by remember { mutableIntStateOf(3) }
-    val main = remember { Handler(Looper.getMainLooper()) }
+    val scope = rememberCoroutineScope()
     val nav = LocalShellNav.current
 
     fun applyCityResult(result: CityWriteResult, successText: String? = null) {
@@ -96,7 +96,7 @@ fun WeatherScreen(
                 Log.w(TAG, "城市写异常: ${e.message}")
                 CityWriteResult(false, cityPort.cities(), "WRITE_EXCEPTION", e.message)
             }
-            main.post { applyCityResult(result, successText) }
+            scope.launch { applyCityResult(result, successText) }
         }.start()
     }
 
@@ -109,7 +109,7 @@ fun WeatherScreen(
                 Log.w(TAG, "天气取数异常: ${e.message}")
                 WeatherView(ok = false, errorCode = "WEATHER_UI_EXCEPTION", message = e.message)
             }
-            main.post {
+            scope.launch {
                 view = result
                 loading = false
             }
@@ -125,7 +125,7 @@ fun WeatherScreen(
                 Log.w(TAG, "城市搜索异常: ${e.message}")
                 CitySearchView(ok = false, errorCode = "CITY_SEARCH_EXCEPTION", message = e.message)
             }
-            main.post {
+            scope.launch {
                 search = result
                 searching = false
             }
@@ -134,7 +134,6 @@ fun WeatherScreen(
 
     // 删除离场动画态：被删城市先留在列表播放 shrink+fade，再真正移除。
     val removing = remember { mutableStateListOf<String>() }
-    val scope = rememberCoroutineScope()
 
     // 逐城摘要预热（对齐旧版 _aggregateSummaries）：列表加载后串行取 1 天摘要
     // （300ms 步进防频控，与 Provider TTL 缓存同源），未展开卡摘要行直接消费。
@@ -228,8 +227,8 @@ fun WeatherScreen(
         // 把手拖拽 / 点按切换，对齐 weather.md DraggableScrollableSheet 口径）。
         BottomSheetPanel(
             modifier = Modifier.fillMaxWidth(),
-            collapsedHeight = 300.dp,
-            expandedHeight = 560.dp,
+            collapsedHeight = AppDimens.space300,
+            expandedHeight = AppDimens.space560,
         ) {
         if (currentNotice != null) {
             FeedbackBanner(currentNotice, noticeOk)

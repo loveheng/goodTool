@@ -5,8 +5,6 @@ package com.goodhub.goodtools
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,15 +15,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Text
 import com.goodhub.goodtools.core.mcp.SettingsKeys
-import com.goodhub.goodtools.core.service.UserSettingsSnapshot
 
 @Composable
 fun SettingsScreen(
@@ -33,47 +30,24 @@ fun SettingsScreen(
     onOpenService: () -> Unit,
     onMessage: (String) -> Unit = {},
 ) {
-    var snapshot: UserSettingsSnapshot by remember { mutableStateOf(port.snapshot()) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var noticeOk by remember { mutableStateOf(true) }
-    val main = remember { Handler(Looper.getMainLooper()) }
+    // S2-2：写流程 + 快照/反馈态收敛至 ViewModel（进程恢复由 port 重读持久化配置）。
+    val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(port))
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
+    val noticeOk by vm.noticeOk.collectAsStateWithLifecycle()
+    val toast by vm.toast.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    fun applyResult(result: SettingsWriteResult) {
-        snapshot = result.snapshot
-        noticeOk = result.ok
-        notice = if (result.ok) {
-            "已保存（配置即时生效，无需重启服务）"
-        } else {
-            buildString {
-                append(result.errorCode ?: "WRITE_FAILED")
-                result.message?.let { append("：$it") }
-                result.suggestion?.let { append("（$it）") }
-            }
-        }
-        // snackbar 只发人话中文（内部英文相位名禁直出，ui-design §2）；错误码细节留在页内横幅。
-        if (!result.ok) onMessage("配置写入失败，请检查输入后重试（详情见页内提示）")
+    // 写失败 toast 桥接 onMessage（页面内横幅已含细节，toast 只发人话中文，ui-design §2）。
+    LaunchedEffect(toast) {
+        toast?.let { onMessage(it); vm.clearToast() }
     }
-
-    // 写命令同步落 SharedPreferences / Keystore，放后台线程避免阻塞主线程；
-    // 结果切主线程再动 Compose 状态。
-    fun runWrite(block: () -> SettingsWriteResult, onDone: ((SettingsWriteResult) -> Unit)? = null) {
-        Thread {
-            val result = try {
-                block()
-            } catch (e: Exception) {
-                SettingsWriteResult(
-                    ok = false,
-                    snapshot = port.snapshot(),
-                    errorCode = "WRITE_EXCEPTION",
-                    message = e.message,
-                )
-            }
-            main.post {
-                applyResult(result)
-                onDone?.invoke(result)
-            }
-        }.start()
+    // 反馈横幅自动消退：常驻不消失会让用户无法确认结果属于哪次操作（3 秒后清空）。
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(3000)
+            if (vm.notice.value == notice) vm.clearNotice()
+        }
     }
 
     val calendarGranted = context.checkSelfPermission(Manifest.permission.READ_CALENDAR) ==
@@ -91,15 +65,6 @@ fun SettingsScreen(
     val locationDenied = permDenied(locationGranted, Manifest.permission.ACCESS_FINE_LOCATION)
     val amapReady = snapshot.credentialConfigured[SettingsKeys.amapWebKey] == true
     val weatherReady = snapshot.credentialConfigured[SettingsKeys.qweatherKey] == true
-    val currentNotice = notice
-
-    // 反馈横幅自动消退：常驻不消失会让用户无法确认结果属于哪次操作（3 秒后清空）。
-    LaunchedEffect(currentNotice) {
-        if (currentNotice != null) {
-            kotlinx.coroutines.delay(3000)
-            if (notice == currentNotice) notice = null
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -108,7 +73,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(AppDimens.space16),
     ) {
         PageHeader(title = "设置", subtitle = "敏感配置仅用户本人可写；Agent 经 MCP 工具面写入会被拒")
-        if (currentNotice != null) FeedbackBanner(currentNotice, noticeOk)
+        notice?.let { FeedbackBanner(it, noticeOk) }
 
         SectionCard(title = "权限与配置") {
             Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
@@ -140,11 +105,11 @@ fun SettingsScreen(
             }
         }
 
-        AmapCard(port, snapshot, onWriteThen = { block, done -> runWrite(block, done) })
-        QweatherKeyCard(port, snapshot, onWriteThen = { block, done -> runWrite(block, done) })
-        QweatherHostCard(port, snapshot) { block -> runWrite(block) }
-        IdentityCard(port, snapshot) { block -> runWrite(block) }
-        PrivacyCard(port, snapshot, onWriteThen = { block, done -> runWrite(block, done) })
+        AmapCard(port, snapshot, onWriteThen = { block, done -> vm.runWrite(block, done) })
+        QweatherKeyCard(port, snapshot, onWriteThen = { block, done -> vm.runWrite(block, done) })
+        QweatherHostCard(port, snapshot) { block -> vm.runWrite(block) }
+        IdentityCard(port, snapshot) { block -> vm.runWrite(block) }
+        PrivacyCard(port, snapshot, onWriteThen = { block, done -> vm.runWrite(block, done) })
         AboutCard(onOpenService)
     }
 }

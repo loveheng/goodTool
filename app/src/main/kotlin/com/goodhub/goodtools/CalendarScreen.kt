@@ -8,9 +8,6 @@ package com.goodhub.goodtools
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -56,6 +53,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +71,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.goodhub.goodtools.ui.primitives.PanelSurface
+import com.goodhub.goodtools.ui.primitives.SheetHandle
 import com.goodhub.goodtools.core.calendar.CalendarErr
 import com.goodhub.goodtools.core.ports.CalendarPort
 import com.goodhub.goodtools.core.ports.CalendarSnapshotPort
@@ -89,7 +90,7 @@ import kotlinx.coroutines.launch
 private const val TAG = "CalendarScreen"
 
 /** 视图模式：月条带（最细）/ 年条带 / 年份块条带（最粗）。 */
-private enum class CalZoomMode { month, year, yearGrid }
+enum class CalZoomMode { month, year, yearGrid }
 
 /** 「甩出放大」动量阈值（px/s）：投影动量超过即切到更粗层，低于则正常惯性滑行。 */
 private const val ZOOM_FLING_VELOCITY = 3500f
@@ -111,26 +112,24 @@ fun CalendarScreen(
     showBack: Boolean = true,
     onMessage: (String) -> Unit = {},
 ) {
+    // S2-2：导航/选择/面板/选期态 + 快照/密度收敛至 ViewModel（进程恢复由 SavedStateHandle 承担）。
+    val vm: CalendarViewModel = viewModel(factory = CalendarViewModel.factory(port, snapshotPort))
+    val mode by vm.mode.collectAsStateWithLifecycle()
+    val year by vm.year.collectAsStateWithLifecycle()
+    val month by vm.month.collectAsStateWithLifecycle()
+    val selectedDate by vm.selectedDate.collectAsStateWithLifecycle()
+    val panelExpanded by vm.panelExpanded.collectAsStateWithLifecycle()
+    val panelFull by vm.panelFull.collectAsStateWithLifecycle()
+    val showDatePicker by vm.showDatePicker.collectAsStateWithLifecycle()
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val snapshotLoading by vm.snapshotLoading.collectAsStateWithLifecycle()
+
     val today = remember { LocalDate.now() }
-    val main = remember { Handler(Looper.getMainLooper()) }
     val context = LocalContext.current
     val nav = LocalShellNav.current
-
-    var mode by remember { mutableStateOf(CalZoomMode.month) }
     var todayTick by remember { mutableStateOf(0) }
-    var year by remember { mutableStateOf(today.year) }
-    var month by remember { mutableStateOf(today.monthValue) }
-    var selectedDate by remember { mutableStateOf<String?>(null) }
-    var panelExpanded by remember { mutableStateOf(false) }
-    var panelFull by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var snapshot by remember { mutableStateOf<CalendarSnapshotView?>(null) }
-    var snapshotLoading by remember { mutableStateOf(false) }
 
-    // 逐日密度缓存：月键 "YYYY-MM" → 逐日；年键 "Y:YYYY" → 逐日（年页一次拉整年）。
-    val densityCache = remember { mutableStateMapOf<String, Map<String, DayDensityView>>() }
-
-    // 三档条带各持一份滚动状态：切层互不干扰，回层可归位到当前年/月。
+    // 三档条带各持一份滚动状态：切层互不干扰，回层可归位到当前年/月（UI 局部态，不持久）。
     val monthList = rememberLazyListState(initialFirstVisibleItemIndex = CalIndexMath.centerItem(today))
     val yearList = rememberLazyListState(initialFirstVisibleItemIndex = CalIndexMath.SPAN_YEARS)
     val yearGridList = rememberLazyListState(initialFirstVisibleItemIndex = CalIndexMath.YEAR_BLOCK_COUNT / 2)
@@ -149,8 +148,8 @@ fun CalendarScreen(
         }.collect { (index, fraction) ->
             val (y, m) = CalIndexMath.yearMonthOfItem(index + CalIndexMath.settleShift(fraction), today)
             if (y != year || m != month) {
-                year = y
-                month = m
+                vm.setYear(y)
+                vm.setMonth(m)
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) // 跨月落定触感
             }
         }
@@ -168,80 +167,17 @@ fun CalendarScreen(
         }.collect { (index, fraction) ->
             val settled = index + if (fraction > 0.5) 1 else 0
             val y = today.year - CalIndexMath.SPAN_YEARS + settled
-            if (y != year) year = y
+            if (y != year) vm.setYear(y)
         }
     }
 
-    // 密度加载：月页拉当月、年页拉整年；后台线程读端口，主线程入库（fail-closed 空表）。
+    // 密度加载：按当前导航档补齐缺失缓存（后台读端口，结果回写缓存流，fail-closed 空表）。
     LaunchedEffect(year, month, mode) {
-        val monthKey = "%04d-%02d".format(year, month)
-        val yearKey = "Y:$year"
-        val keys = when (mode) {
-            CalZoomMode.month -> listOf(monthKey)
-            CalZoomMode.year, CalZoomMode.yearGrid -> listOf(monthKey, yearKey)
-        }
-        val missing = keys.filter { it !in densityCache }
-        if (missing.isEmpty()) return@LaunchedEffect
-        Thread {
-            for (key in missing) {
-                val (start, end) = if (key.startsWith("Y:")) {
-                    LocalDate.of(key.substring(2).toInt(), 1, 1)
-                } else {
-                    LocalDate.parse("$key-01")
-                }!!.let { d ->
-                    if (d.dayOfMonth == 1 && d.monthValue == 1) {
-                        d.toString() to LocalDate.of(d.year, 12, 31).toString()
-                    } else {
-                        d.toString() to d.withDayOfMonth(d.lengthOfMonth()).toString()
-                    }
-                }
-                val loaded = try {
-                    snapshotPort.density(start, end).associateBy { it.date }
-                } catch (e: Exception) {
-                    Log.w(TAG, "密度读取失败（空表呈现）: ${e.message}")
-                    emptyMap()
-                }
-                main.post {
-                    if (!densityCache.containsKey(key)) densityCache[key] = loaded
-                }
-            }
-        }.start()
+        vm.loadDensities(year, month, mode)
     }
-
-    fun densitiesOfMonth(y: Int, m: Int): Map<String, DayDensityView> =
-        densityCache["%04d-%02d".format(y, m)] ?: emptyMap()
-
-    fun densitiesOfYear(y: Int): Map<String, DayDensityView> =
-        densityCache["Y:$y"] ?: densitiesOfMonth(y, 12).filterKeys { it.startsWith("$y-") }
 
     fun resetSelection() {
-        selectedDate = null
-        snapshot = null
-        snapshotLoading = false
-        panelExpanded = false // 切档/缩放清选中时面板一并收起，不留空壳。
-    }
-
-    fun loadSnapshot(date: String) {
-        snapshotLoading = true
-        Thread {
-            // 异常转类型化失败快照并留日志，fail-visible 非静默降级。
-            val result = try {
-                snapshotPort.snapshot(date)
-            } catch (e: Exception) {
-                Log.w(TAG, "当日快照读取异常: ${e.message}")
-                CalendarSnapshotView(
-                    date = date,
-                    errorCode = "ERR_CALENDAR_SNAPSHOT_FAILED",
-                    message = e.message,
-                )
-            }
-            main.post {
-                // 日期守卫（对齐旧版 _eventsDate）：慢的旧日响应不得覆盖新选中日快照。
-                if (selectedDate != date) return@post
-                snapshot = result
-                snapshotLoading = false
-            }
-        }.start()
+        vm.resetSelection() // 切档/缩放清选中时面板一并收起，不留空壳。
     }
 
     // 「今天」归位：滑行回今天的槽位（todayTick 由按钮触发，带惯性不瞬跳）。
@@ -250,13 +186,8 @@ fun CalendarScreen(
     }
 
     fun goToday() {
-        year = today.year
-        month = today.monthValue
-        mode = CalZoomMode.month
-        // 归位 = 选中今天（不清空）；面板本就开着才刷新为今天事件，关着保持关着。
-        selectedDate = today.toString()
-        if (panelExpanded) loadSnapshot(today.toString())
-        todayTick++
+        vm.goToday(today)
+        todayTick++ // 触发月条带滑回今天
     }
 
     // 进页即主动探测权限（对齐旧版 GuidanceCard），不依赖用户先点日格才暴露失败；
@@ -276,8 +207,8 @@ fun CalendarScreen(
                 if (granted != calendarGranted) {
                     calendarGranted = granted
                     if (granted) {
-                        densityCache.clear()
-                        selectedDate?.let { loadSnapshot(it) }
+                        vm.clearDensityCache()
+                        selectedDate?.let { vm.loadSnapshot(it) }
                     }
                 }
             }
@@ -309,26 +240,23 @@ fun CalendarScreen(
             showBack = showBack,
             animatedTitle = true,
             actions = {
-                IconButton(onClick = { showDatePicker = true }) {
+                IconButton(onClick = { vm.setShowDatePicker(true) }) {
                     Icon(Icons.Filled.DateRange, contentDescription = "跳转到指定日期", tint = AppPalette.onSurfaceVariant)
                 }
                 // 视图切换（用户回补）：点按循环 月→年→年份块→月；甩出/缩进手势仍为主通道。
                 IconButton(onClick = {
-                    mode = when (mode) {
-                        CalZoomMode.month -> CalZoomMode.year
-                        CalZoomMode.year -> CalZoomMode.yearGrid
-                        CalZoomMode.yearGrid -> CalZoomMode.year
-                    }
+                    vm.setMode(
+                        when (mode) {
+                            CalZoomMode.month -> CalZoomMode.year
+                            CalZoomMode.year -> CalZoomMode.yearGrid
+                            CalZoomMode.yearGrid -> CalZoomMode.year
+                        },
+                    )
                     resetSelection()
                 }) {
                     Icon(Icons.Filled.Refresh, contentDescription = "切换视图", tint = AppPalette.onSurfaceVariant)
                 }
-                TextButton(onClick = {
-                    year = today.year
-                    month = today.monthValue
-                    mode = CalZoomMode.month
-                    goToday()
-                }) { Text("今天", color = AppPalette.l1Info) }
+                TextButton(onClick = { goToday() }) { Text("今天", color = AppPalette.l1Info) }
             },
         )
 
@@ -361,15 +289,11 @@ fun CalendarScreen(
                 port = port,
                 today = today,
                 listState = monthList,
-                densities = { y, m -> densitiesOfMonth(y, m) },
+                densities = { y, m -> vm.densityOfMonth(y, m) },
                 selectedDate = selectedDate,
-                onDayClick = { date ->
-                    selectedDate = date
-                    panelExpanded = true
-                    loadSnapshot(date)
-                },
+                onDayClick = { date -> vm.selectDate(date) },
                 onZoomOut = {
-                    mode = CalZoomMode.year
+                    vm.setMode(CalZoomMode.year)
                     resetSelection()
                 },
                 settledYear = year,
@@ -379,22 +303,22 @@ fun CalendarScreen(
                 port = port,
                 today = today,
                 listState = yearList,
-                densities = { y -> densitiesOfYear(y) },
+                densities = { y -> vm.densityOfYear(y) },
                 selectedDate = selectedDate,
                 onMonthClick = { y, m ->
-                    year = y
-                    month = m
-                    mode = CalZoomMode.month
+                    vm.setYear(y)
+                    vm.setMonth(m)
+                    vm.setMode(CalZoomMode.month)
                     resetSelection()
                 },
-                onZoomOut = { mode = CalZoomMode.yearGrid },
+                onZoomOut = { vm.setMode(CalZoomMode.yearGrid) },
             )
             CalZoomMode.yearGrid -> YearGridBand(
                 today = today,
                 listState = yearGridList,
                 onYearClick = { y ->
-                    year = y
-                    mode = CalZoomMode.year
+                    vm.setYear(y)
+                    vm.setMode(CalZoomMode.year)
                     resetSelection()
                 },
             )
@@ -413,8 +337,8 @@ fun CalendarScreen(
             date = date,
             visible = panelExpanded,
             full = panelFull,
-            onFullChange = { panelFull = it },
-            onClose = { panelExpanded = false },
+            onFullChange = { vm.setPanelFull(it) },
+            onClose = { vm.setPanelExpanded(false) },
         ) {
             if (date != null && currentFacts != null) {
                 DayFactsCard(date, currentFacts)
@@ -423,7 +347,7 @@ fun CalendarScreen(
                 view = snapshot,
                 loading = snapshotLoading,
                 onAuthorize = { openAppSettings(context) },
-                onRetry = { selectedDate?.let { loadSnapshot(it) } },
+                onRetry = { selectedDate?.let { vm.loadSnapshot(it) } },
             )
         }
     }
@@ -432,27 +356,25 @@ fun CalendarScreen(
     if (showDatePicker) {
         val pickerState = rememberDatePickerState()
         DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
+            onDismissRequest = { vm.setShowDatePicker(false) },
             confirmButton = {
                 TextButton(onClick = {
                     val millis = pickerState.selectedDateMillis
                     if (millis != null) {
                         val d = java.time.Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
                         val ds = d.toString()
-                        selectedDate = ds
-                        panelExpanded = true
-                        panelFull = false
-                        loadSnapshot(ds)
+                        vm.selectDate(ds)
+                        vm.setPanelFull(false)
                         screenScope.launch {
                             monthList.animateScrollToItem(
                                 CalIndexMath.flatMonth(d.year, d.monthValue) - CalIndexMath.baseFlat(today),
                             )
                         }
                     }
-                    showDatePicker = false
+                    vm.setShowDatePicker(false)
                 }) { Text("跳转") }
             },
-            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { vm.setShowDatePicker(false) }) { Text("取消") } },
         ) { DatePicker(state = pickerState) }
     }
     }
@@ -606,7 +528,7 @@ private fun YearBand(
                                 contentAlignment = Alignment.TopCenter,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(84.dp)
+                                    .height(AppDimens.space84)
                                     .border(
                                         AppDimens.borderWidth,
                                         if (isCurrent) AppPalette.l1Info else AppPalette.hairline,
@@ -627,8 +549,8 @@ private fun YearBand(
                                                 val date = cell?.date
                                                 Text(
                                                     cell?.dayOfMonth?.toString() ?: "",
-                                                    fontSize = 7.sp,
-                                                    lineHeight = 8.sp,
+                                                    fontSize = AppType.yearGridFontSize,
+                                                    lineHeight = AppType.yearGridLineHeight,
                                                     textAlign = TextAlign.Center,
                                                     color = when {
                                                         date == selectedDate || date == today.toString() -> AppPalette.l1Info
@@ -684,7 +606,7 @@ private fun YearGridBand(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(52.dp)
+                                    .height(AppDimens.space52)
                                     .border(
                                         AppDimens.borderWidth,
                                         if (isCurrent) AppPalette.l1Info else AppPalette.hairline,
@@ -736,12 +658,12 @@ private fun CalendarSheetPanel(
 ) {
     if (!visible) return
     val screenH = LocalConfiguration.current.screenHeightDp.dp
-    val peek = 200.dp
+    val peek = AppDimens.space200
     val half = screenH * 0.5f
-    val fullH = screenH - 180.dp
+    val fullH = screenH - AppDimens.space180
     // near 档须低于 fullH（screenH-180dp），否则档位表无序：吸附会选到超上限的档、
     // 拖拽 clamp 与目标档互相矛盾（真机 800dp 屏上 near=680 > fullH=620 复现）。
-    val near = minOf(screenH * 0.85f, fullH - 60.dp)
+    val near = minOf(screenH * 0.85f, fullH - AppDimens.space60)
     val density = androidx.compose.ui.platform.LocalDensity.current
     val scope = rememberCoroutineScope()
     val height = remember { Animatable(half.value) } // 单位：dp 数值（Animatable 仅支持 Float）
@@ -803,20 +725,17 @@ private fun CalendarSheetPanel(
         }
     }
 
-    Surface(
+    PanelSurface(
         modifier = modifier
             .fillMaxWidth()
             .height(height.value.dp),
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        color = AppPalette.surface,
-        shadowElevation = 8.dp,
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(AppDimens.space44)
                     // 把手行点按 = 关闭（旧版拍板口径恢复）；拖拽仍走三档吸附。
                     .clickable(onClick = onClose)
                     .draggable(
@@ -838,20 +757,15 @@ private fun CalendarSheetPanel(
                             } else {
                                 val target = listOf(peek, half, near, fullH)
                                     .minBy { abs(it.value - h) }
-                                onFullChange(target >= fullH - 1.dp)
+                                onFullChange(target >= fullH - AppDimens.space1)
                                 scope.launch { height.animateTo(target.value, tween(180, easing = CalEaseOut)) }
                             }
                         },
                     ),
             ) {
-                Spacer(Modifier.width(16.dp))
-                Box(
-                    Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .background(AppPalette.textMuted.copy(alpha = 0.5f), RoundedCornerShape(2.dp)),
-                )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(AppDimens.space16))
+                SheetHandle()
+                Spacer(Modifier.width(AppDimens.space12))
                 Text(
                     handleDateLabel(date),
                     style = AppType.compact,

@@ -22,6 +22,8 @@ updated: 2026-11-11
 | UI 适配层 | 类型化视图模型 + 内核调用收口（零 Android，可 headless 单测） | `core/src/main/kotlin/com/goodhub/goodtools/core/ports/*.kt` | `CalculatorPort`/`CalendarPort`/`CalendarSnapshotPort`（含 `density` 区间逐日密度）/`WeatherPort`/`WeatherCityPort`/`SettingsPort`/`GeoMapPort`/`GeoLbsPort`/`GeoFavoritePort`；UI 禁消费 MCP 文本信封（R2） |
 | 运行时/装配 | 单点装配、前台保活、Binder 生产通道、HTTP 调试通道 | `app/src/main/kotlin/com/goodhub/goodtools/{GoodToolsRuntime,McpForegroundService,McpBinderService,MainActivity}.kt` | `GoodToolsRuntime` 单点装配全部端口（HTTP 与 Binder 共用 `buildDefaultToolFace`）；Binder 直连 `:core`（`McpServer.handleJsonRpc`），零鉴权随调随起 |
 | UI 层 | 三 Tab 壳 + 四域子页 + 设置/状态/能力页 + 共用组件/主题 | `app/src/main/kotlin/com/goodhub/goodtools/{AppShell,AppTheme,AppComponents,StatusScreen,CapabilitiesScreen,SettingsScreen,SettingsCards,CalculatorScreen,CalendarScreen,CalendarCards,WeatherScreen,WeatherCards,GeoScreen,GeoCards}.kt` | token 唯一出处 = `AppTheme.kt`（`AppPalette`/`AppType`/`AppDimens`，零魔法值）；计算器 = 区块草稿台（IME Guard / 粘贴裂变 `CalcFission`，>30 行确认 + 单次撤销）；日历 = 三档同构无限滚动（`CalIndexMath`：月/年/年份块，甩出放大 + 点按缩进）+ 密度点；视觉规范 SSOT = `project/ui-design.md` |
+| 设计系统 L3 原语 | 跨页最小可复用件（只吃令牌、不持业务状态） | `app/src/main/kotlin/com/goodhub/goodtools/ui/`、`ui/primitives/AppPrimitives.kt` | `SheetHandle` / `PanelSurface` / `RoundIconButton`；三层纪律 = 令牌 `AppTheme` → 主题 `GoodToolsTheme` → 原语 → 页面，见 `coding-standards.md` §10.3 |
+| Compose 稳定性基建 | 报告开关 + 稳定性声明 + 门禁脚本 | `app/build.gradle.kts`、`app/compose-stability.conf`、`scripts/agent-tools/compose-stability.sh` | `-PcomposeReports=true` 显式开启；产物 `app/build/compose-metrics/`；四道机械门禁之 G4，见 `coding-standards.md` §10.2 |
 | 平台源 | 定位（FusedLocation + 罗盘）/ 系统日历 / 凭证 / KV | `app/src/main/kotlin/com/goodhub/goodtools/{AndroidLocationSensor,AndroidSystemCalendarPort,AndroidSettingsKv,KeystoreSecretStore}.kt`、`app/src/main/AndroidManifest.xml` | 定位缺权限 fail-closed 返 null 打 [LOC] 日志；compass = TYPE_ROTATION_VECTOR 惰性监听 + 方位角缓存；系统日历缺权限抛 `CalendarFeedException` 由合并层转 warnings |
 | 测试 | 内核 + 壳单测（无设备可跑） | `core/src/test/kotlin/**`（544 例）、`app/src/test/kotlin/**`（30 例：SettingsPort/WeatherCityPort/CalcFission/CalIndexMath/更新域） | 门禁 `./gradlew :app:testDebugUnitTest :core:test` 全绿；计数口径 = `@Test` 注解实扫 |
 
@@ -29,7 +31,8 @@ updated: 2026-11-11
 
 | 主题 | 文档路径 | 状态 |
 |------|----------|------|
-| 工程规范 SSOT（架构红线 / 分层 / 工具面契约） | `docs/project/coding-standards.md` | active |
+| 工程规范 SSOT（架构红线 / 分层 / 工具面契约 / Day-2 四步流水线与四道机械门禁） | `docs/project/coding-standards.md` | active |
+| Compose Compiler 稳定性报告（生成 / 基线 / 声明口径 / 门禁契约） | `docs/project/compose-stability.md` | active |
 | 领域网关工具设计（分类嵌入模式） | `docs/project/domain_gateway.md` | active（33 action 全可用，能力矩阵 1:1 对账闭环） |
 | 产品概述（能力/架构/信任模型） | `docs/product/overview.md` | active |
 | 日历能力 | `docs/product/calendar.md` | active |

@@ -78,8 +78,8 @@ updated: 2026-11-11
 | Release 唯一代表 + R8 + 四条 keep + consumer rules 实证 | `app/proguard-rules.pro` 已落、Release 代码缩减与混淆已开；签名与 `G0` 真机门未过，产物仍 `unsigned` | ⚠ |
 | 模块图（`:core:*` pure JVM，平台实现留 `:app`） | 两模块 + R4 | ✅ |
 | 异常与日志纪律（异常→机器码 / Release 禁出敏感数据） | `coding-standards.md` §5/§6、§7 本文 | ⚠ |
-| 设计系统三层（令牌 → 主题 → 原语组件） | `AppTheme` + `AppComponents` 两层 | ⚠ |
-| Compose 稳定性基建（Compiler 报告 / stable/skippable） | `S2-3` | ❌ |
+| 设计系统三层（令牌 → 主题 → 原语组件） | `AppTheme`（L1 令牌 + L2 主题）+ `ui/primitives/`（L3 原语） | ✅ |
+| Compose 稳定性基建（Compiler 报告 / stable/skippable） | `app/build.gradle.kts` 报告开关 + `app/compose-stability.conf` + `compose-stability.sh` 门禁 | ✅ |
 | 内部 dogfood 构建（独立 applicationId + 独立数据文件） | 未登记 | ❌ |
 | 迁移前基线归档（`legacy-reference/` tag 保持可编译） | `S1-6` | ❌ |
 

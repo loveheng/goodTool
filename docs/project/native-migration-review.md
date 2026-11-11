@@ -249,7 +249,7 @@ flowchart TD
 | | `S1-6` 迁移前基线 tag / `legacy-reference/` 归档 | Git tag `legacy-reference` → 2d93c04（阶段 2 结算，lib/ 完整可检出） | 可编译基线可检出，供向量对拍 | 0.5 | ✅ |
 | `S2` 真机验收与 UI v2 地基 | `S2-1` 12 项真机走查 + 14 处 `UNCERTAIN`/`DEGRADE` 三选一收敛 | `context/epics/native-migration/` | `G2` 判据全过 | 2–4 | `S0`、`S1` |
 | | `S2-2` ViewModel/StateFlow + 协程替 `Handler` + 进程恢复/预测性返回验收 | `:app` UI 层 | 「不保留活动」+ 杀进程双路径状态可恢复 | 2–3 | UI v2 地基步 |
-| | `S2-3` Compose 稳定性报告 + 设计系统三层 + Day-2 四步流水线入 `coding-standards.md` | `:app`、`coding-standards.md` | 四道机械门禁在线 | 1–2 | `S2-2` |
+| | `S2-3` Compose 稳定性报告 + 设计系统三层 + Day-2 四步流水线入 `coding-standards.md`（✅ 已交付） | `:app`、`coding-standards.md` | 四道机械门禁在线 | 1–2 | `S2-2` |
 | `S3` 结算 | `S3-1` 成本实测账 + 两篇 `draft` 转 `active` + lessons 归并 + `::done` | 本文、playbook、`context/` | 台账清零、状态转正 | 1–2 | `G2` |
 
 合计 **13–22 人日**（`B2` = `S0` + `S1` = 6–10）；±40% 主要来自 R8 真机回归与设备在线窗口。时间盒：`S0` ≤3 工作日、`S1` ≤4 工作日，超期 30% 强制复盘，产出只能三选一（修正人日 / 削减到 `B1` / 触发决策门止损）。执行台账 = `context/epics/native-migration/todos.md`，条目按 `S0｜`–`S3｜` 前缀组织，按阶段取用，禁提前动后续阶段实现项。

@@ -7,8 +7,6 @@ package com.goodhub.goodtools
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,11 +41,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.dp
+import com.goodhub.goodtools.ui.primitives.RoundIconButton
 import com.goodhub.goodtools.core.geo.CoordConvert
 import com.goodhub.goodtools.core.geo.GeoPoint
 import com.goodhub.goodtools.core.mcp.LocationSensorProvider
@@ -71,7 +74,6 @@ import com.goodhub.goodtools.core.ports.WeatherCityOptionView
 import com.goodhub.goodtools.core.ports.WeatherPort
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.math.ln
 
 private const val TAG = "GeoScreen"
 private val PANEL_TABS = listOf(
@@ -96,27 +98,29 @@ fun GeoScreen(
     showBack: Boolean = true,
     onMessage: (String) -> Unit = {},
 ) {
-    val main = remember { Handler(Looper.getMainLooper()) }
+    val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val nav = LocalShellNav.current
     var query by remember { mutableStateOf("") }
     var searchView by remember { mutableStateOf<GeoSearchView?>(null) }
     var searching by remember { mutableStateOf(false) }
-    var lat by remember { mutableStateOf("39.9042") }  // GCJ-02（原生地图渲染坐标系）
-    var lng by remember { mutableStateOf("116.4074") }  // GCJ-02
-    var zoom by remember { mutableFloatStateOf(14f) }  // 相机缩放回报同步（手势捏合回写）
+    // S2-2：相机/导航/路线态收敛至 ViewModel（进程恢复由 SavedStateHandle 承担）。
+    val vm: GeoViewModel = viewModel(factory = GeoViewModel.factory())
+    val lat by vm.lat.collectAsStateWithLifecycle()          // GCJ-02（原生地图渲染坐标系）
+    val lng by vm.lng.collectAsStateWithLifecycle()          // GCJ-02
+    val zoom by vm.zoom.collectAsStateWithLifecycle()        // 相机缩放回报同步（手势捏合回写）
+    val tab by vm.tab.collectAsStateWithLifecycle()
+    val routeMode by vm.routeMode.collectAsStateWithLifecycle()
+    val routeCity by vm.routeCity.collectAsStateWithLifecycle()
+    val origin by vm.origin.collectAsStateWithLifecycle()
+    val destination by vm.destination.collectAsStateWithLifecycle()
     var northResetTick by remember { mutableIntStateOf(0) }  // 指北重置触发计数
     var compassText by remember { mutableStateOf<String?>(null) }  // 指南针读数（方位 ± 精度）
     var compassAzimuth by remember { mutableFloatStateOf(0f) }     // 指南针方位角（用于指针旋转）
     var convertView by remember { mutableStateOf<GeoView?>(null) }
     var routeView by remember { mutableStateOf<RouteView?>(null) }
     var routeLoading by remember { mutableStateOf(false) }
-    var routeMode by remember { mutableStateOf("driving") }
-    var routeCity by remember { mutableStateOf("") }
     var measureView by remember { mutableStateOf<GeoView?>(null) }
-    var origin by remember { mutableStateOf<PlaceView?>(null) }
-    var destination by remember { mutableStateOf<PlaceView?>(null) }
-    var tab by remember { mutableStateOf("search") }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeOk by remember { mutableStateOf(true) }
     var favorites by remember { mutableStateOf(favoritePort.list()) }
@@ -143,7 +147,7 @@ fun GeoScreen(
                 Log.w(TAG, "LBS 搜索异常: ${e.message}")
                 GeoSearchView(ok = false, errorCode = "ERR_GEO_SEARCH", message = e.message)
             }
-            main.post {
+            scope.launch {
                 searchView = view
                 searching = false
             }
@@ -163,25 +167,8 @@ fun GeoScreen(
 
     fun pick(place: PlaceView) {
         // LBS 搜索结果坐标天然 GCJ-02，直接入状态即可被原生画布跟随。
-        lat = place.lat.toString()
-        lng = place.lng.toString()
-    }
-
-    /** 相机 fit：把一组 GCJ-02 点收进视野中心，按经纬度跨度估算合理缩放。 */
-    fun fitToPoints(points: List<GeoPoint>) {
-        if (points.isEmpty()) return
-        val minLat = points.minOf { it.lat }
-        val maxLat = points.maxOf { it.lat }
-        val minLng = points.minOf { it.lng }
-        val maxLng = points.maxOf { it.lng }
-        lat = "%.6f".format((minLat + maxLat) / 2)
-        lng = "%.6f".format((minLng + maxLng) / 2)
-        val maxSpan = maxOf(maxLat - minLat, (maxLng - minLng) * 0.8)
-        zoom = if (maxSpan <= 0.0) {
-            15f
-        } else {
-            (14.5 - ln(maxSpan * 111.0) / ln(2.0)).toFloat().coerceIn(3f, 18f)
-        }
+        vm.setLat(place.lat.toString())
+        vm.setLng(place.lng.toString())
     }
 
     /** 路线规划「当前位置」快捷通道：读 GPS（WGS-84）→ 归一 GCJ-02 → 设为起点。 */
@@ -193,12 +180,12 @@ fun GeoScreen(
                 Log.w(TAG, "定位读取异常: ${e.message}")
                 null
             }
-            main.post {
+            scope.launch {
                 if (reading == null) {
                     notice = "起点未设，且无法获取当前位置（检查定位权限与开关，或手动设起点）"; noticeOk = false
                 } else {
                     val gcj = CoordConvert.wgs84ToGcj02(GeoPoint(reading.lat, reading.lng))
-                    origin = PlaceView(name = "我的位置", lat = gcj.lat, lng = gcj.lng, address = null)
+                    vm.setOrigin(PlaceView(name = "我的位置", lat = gcj.lat, lng = gcj.lng, address = null))
                     notice = "起点已设为我的位置"; noticeOk = true
                 }
             }
@@ -221,7 +208,7 @@ fun GeoScreen(
                 null
             }
             if (reading == null) {
-                main.post {
+                scope.launch {
                     routeLoading = false
                     notice = "起点未设，且无法获取当前位置（检查定位权限与开关，或手动设起点）"; noticeOk = false
                 }
@@ -239,12 +226,12 @@ fun GeoScreen(
                 Log.w(TAG, "路线规划异常: ${e.message}")
                 RouteView(ok = false, errorCode = "ERR_GEO_ROUTE", message = e.message)
             }
-            main.post {
-                origin = PlaceView(name = "我的位置", lat = gcj.lat, lng = gcj.lng, address = null)
+            scope.launch {
+                vm.setOrigin(PlaceView(name = "我的位置", lat = gcj.lat, lng = gcj.lng, address = null))
                 routeView = view
                 routeLoading = false
                 val pts = view.takeIf { it.ok }?.steps.orEmpty().flatMap { it.polyline }
-                if (pts.isNotEmpty()) fitToPoints(pts.map { GeoPoint(it.lat, it.lng) })
+                if (pts.isNotEmpty()) vm.fitToPoints(pts.map { GeoPoint(it.lat, it.lng) })
             }
         }.start()
     }
@@ -278,12 +265,12 @@ fun GeoScreen(
                 Log.w(TAG, "路线规划异常: ${e.message}")
                 RouteView(ok = false, errorCode = "ERR_GEO_ROUTE", message = e.message)
             }
-            main.post {
+            scope.launch {
                 routeView = view
                 routeLoading = false
                 // 路线完成 → 相机 fit 到折线 bounds（对齐 geo.md「数据 → 地图映射」口径）。
                 val pts = view.takeIf { it.ok }?.steps.orEmpty().flatMap { it.polyline }
-                if (pts.isNotEmpty()) fitToPoints(pts.map { GeoPoint(it.lat, it.lng) })
+                if (pts.isNotEmpty()) vm.fitToPoints(pts.map { GeoPoint(it.lat, it.lng) })
             }
         }.start()
     }
@@ -297,7 +284,7 @@ fun GeoScreen(
         }
         measureView = geoPort.distance(from.lat, from.lng, to.lat, to.lng)
         // 测距两点 → 相机 fit 到两点中点（对齐 geo.md「数据 → 地图映射」口径）。
-        fitToPoints(listOf(GeoPoint(from.lat, from.lng), GeoPoint(to.lat, to.lng)))
+        vm.fitToPoints(listOf(GeoPoint(from.lat, from.lng), GeoPoint(to.lat, to.lng)))
     }
 
     fun applyFavorite(result: FavoriteWriteResult) {
@@ -318,7 +305,7 @@ fun GeoScreen(
                 Log.w(TAG, "收藏写异常: ${e.message}")
                 FavoriteWriteResult(false, favoritePort.list(), "WRITE_EXCEPTION", e.message)
             }
-            main.post { applyFavorite(result) }
+            scope.launch { applyFavorite(result) }
         }.start()
     }
 
@@ -330,7 +317,7 @@ fun GeoScreen(
                 Log.w(TAG, "罗盘读取异常: ${e.message}")
                 null
             }
-            main.post {
+            scope.launch {
                 compassText = reading?.let { "%.0f°（±%d°）".format(it.heading, it.accuracy) }
                     ?: "无磁力计读数"
                 compassAzimuth = (reading?.heading ?: 0f).toFloat()
@@ -347,15 +334,15 @@ fun GeoScreen(
                 Log.w(TAG, "定位读取异常: ${e.message}")
                 null
             }
-            main.post {
+            scope.launch {
                 locating = false
                 if (reading == null) {
                     notice = "定位不可用（检查位置权限与系统定位开关）"; noticeOk = false
                 } else {
                     // GPS 读数是 WGS-84；原生地图渲染要求 GCJ-02（LBS 选点天然 GCJ-02）。
                     val gcj = CoordConvert.wgs84ToGcj02(GeoPoint(reading.lat, reading.lng))
-                    lat = gcj.lat.toString()
-                    lng = gcj.lng.toString()
+                    vm.setLat(gcj.lat.toString())
+                    vm.setLng(gcj.lng.toString())
                     notice = "已定位 ${reading.lat}, ${reading.lng}（${reading.coordSystem} → GCJ-02）"; noticeOk = true
                     // 指南针读数随定位一并刷新（磁力计惰性接线，无硬件时显示占位说明）。
                     readCompass()
@@ -373,7 +360,7 @@ fun GeoScreen(
                 Log.w(TAG, "坐标反查城市异常: ${e.message}")
                 CitySearchView(ok = false, errorCode = "CITY_LOOKUP_EXCEPTION", message = e.message)
             }
-            main.post {
+            scope.launch {
                 cityLookup = result
                 cityLookupLoading = false
             }
@@ -383,7 +370,7 @@ fun GeoScreen(
     fun addLookedUpCity(option: WeatherCityOptionView) {
         Thread {
             val result = weatherCityPort.add(option.name, option.lat, option.lng, option.locationId)
-            main.post {
+            scope.launch {
                 onMessage(
                     if (result.ok) {
                         "已添加「${option.name}」到天气城市"
@@ -479,17 +466,17 @@ fun GeoScreen(
                 modifier = Modifier
                     .background(
                         AppPalette.surfaceRaised.copy(alpha = 0.72f),
-                        RoundedCornerShape(20.dp),
+                        RoundedCornerShape(AppDimens.space20),
                     )
                     .border(
                         AppDimens.borderWidth,
                         AppPalette.hairline,
-                        RoundedCornerShape(20.dp),
+                        RoundedCornerShape(AppDimens.space20),
                     )
                     .clickable(enabled = pickMode != null) { pickMode = null }
                     .padding(horizontal = AppDimens.space12, vertical = AppDimens.space8),
             ) {
-                Icon(Icons.Filled.LocationOn, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.LocationOn, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space16))
                 // 指南针指针：随方位角旋转（200ms 缓动，禁 Spring，对齐 ui-design 动效口径）。
                 val needle by animateFloatAsState(compassAzimuth, tween(200))
                 if (compassText != null) {
@@ -497,7 +484,7 @@ fun GeoScreen(
                         Icons.Filled.KeyboardArrowUp,
                         contentDescription = null,
                         tint = AppPalette.l1Info,
-                        modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = needle },
+                        modifier = Modifier.size(AppDimens.space16).graphicsLayer { rotationZ = needle },
                     )
                 }
                 // notice 在显示时分色：失败 danger / 成功 l1Ok，其他常态色（成功与失败不再同色混淆）。
@@ -519,7 +506,7 @@ fun GeoScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(260.dp)
+                .height(AppDimens.space260)
                 .border(AppDimens.borderWidth, AppPalette.hairline, RoundedCornerShape(AppDimens.radiusMd)),
         ) {
             AmapMapCanvas(
@@ -533,11 +520,11 @@ fun GeoScreen(
                     val point = GeoPoint(clickLat, clickLng)
                     when (pickMode) {
                         "origin" -> {
-                            origin = PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null)
+                            vm.setOrigin(PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null))
                             pickMode = null
                         }
                         "destination" -> {
-                            destination = PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null)
+                            vm.setDestination(PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null))
                             pickMode = null
                         }
                         "measure" -> {
@@ -553,42 +540,42 @@ fun GeoScreen(
                                         measurePoints[0].lat, measurePoints[0].lng,
                                         measurePoints[1].lat, measurePoints[1].lng,
                                     )
-                                    fitToPoints(measurePoints)
+                                    vm.fitToPoints(measurePoints)
                                 }
                             }
                         }
                         "weather" -> {
                             pickMode = null
-                            tab = "weather"
+                            vm.setTab("weather")
                             lookupCity(clickLat, clickLng)
                         }
                         else -> {
                             // 无选点模式：画布点击即选点（GCJ-02 原生坐标，与 LBS 选点同轨道）。
-                            lat = "%.6f".format(clickLat)
-                            lng = "%.6f".format(clickLng)
+                            vm.setLat("%.6f".format(clickLat))
+                            vm.setLng("%.6f".format(clickLng))
                             notice = null
                         }
                     }
                 },
-                onZoomChanged = { zoom = it },
+                onZoomChanged = { vm.setZoom(it) },
                 northResetTick = northResetTick,
-                modifier = Modifier.fillMaxWidth().height(260.dp),
+                modifier = Modifier.fillMaxWidth().height(AppDimens.space260),
             )
             Column(
                 verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.align(Alignment.TopEnd).padding(AppDimens.space8),
             ) {
-                MapRoundButton(Icons.Filled.LocationOn, "我的位置") { locateMe() }
-                MapRoundButton(Icons.Filled.KeyboardArrowUp, "指北重置") {
+                RoundIconButton(Icons.Filled.LocationOn, "我的位置") { locateMe() }
+                RoundIconButton(Icons.Filled.KeyboardArrowUp, "指北重置") {
                     northResetTick++
                     readCompass()
                 }
-                MapRoundButton(Icons.Filled.Add, "放大") {
-                    zoom = (zoom + 1f).coerceAtMost(18f)
+                RoundIconButton(Icons.Filled.Add, "放大") {
+                    vm.setZoom((zoom + 1f).coerceAtMost(18f))
                 }
-                MapRoundButton(Icons.Filled.Info, "缩小") {
-                    zoom = (zoom - 1f).coerceAtLeast(3f)
+                RoundIconButton(Icons.Filled.Info, "缩小") {
+                    vm.setZoom((zoom - 1f).coerceAtLeast(3f))
                 }
             }
         }
@@ -596,8 +583,8 @@ fun GeoScreen(
         // 底部分段面板（可拖拽抽屉：折叠/展开两档 snap，180ms easeOut 非 Spring）
         BottomSheetPanel(
             modifier = Modifier.fillMaxWidth(),
-            collapsedHeight = 190.dp,
-            expandedHeight = 420.dp,
+            collapsedHeight = AppDimens.space190,
+            expandedHeight = AppDimens.space420,
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
@@ -606,7 +593,7 @@ fun GeoScreen(
                 for ((label, key) in PANEL_TABS) {
                     FilterChip(
                         selected = tab == key,
-                        onClick = { tab = key },
+                        onClick = { vm.setTab(key) },
                         label = { Text(label, style = AppType.compact) },
                     )
                 }
@@ -624,22 +611,22 @@ fun GeoScreen(
                     view = searchView,
                     loading = searching,
                     onPick = { place -> pick(place) },
-                    onPickAsOrigin = { origin = it },
-                    onPickAsDestination = { destination = it },
+                    onPickAsOrigin = { vm.setOrigin(it) },
+                    onPickAsDestination = { vm.setDestination(it) },
                 )
                 "route" -> GeoRouteCard(
                     origin = origin,
                     destination = destination,
                     city = routeCity,
-                    onCityChange = { routeCity = it },
+                    onCityChange = { vm.setRouteCity(it) },
                     mode = routeMode,
-                    onModeChange = { routeMode = it },
+                    onModeChange = { vm.setRouteMode(it) },
                     view = routeView,
                     loading = routeLoading,
                     onPlan = { planRoute() },
                     onUseMyLocation = { useMyLocationAsOrigin() },
-                    onClearOrigin = { origin = null },
-                    onClearDestination = { destination = null },
+                    onClearOrigin = { vm.setOrigin(null) },
+                    onClearDestination = { vm.setDestination(null) },
                     onPickMode = { setPickMode("origin") },
                     onPickModeDestination = { setPickMode("destination") },
                 )
@@ -652,8 +639,8 @@ fun GeoScreen(
                     },
                     onDelete = { id -> writeFavorite { favoritePort.delete(id) } },
                     onPick = { place -> pick(place) },
-                    onOrigin = { origin = it },
-                    onDestination = { destination = it },
+                    onOrigin = { vm.setOrigin(it) },
+                    onDestination = { vm.setDestination(it) },
                 )
                 "measure" -> GeoMeasureCard(
                     points = measurePoints,
@@ -688,21 +675,3 @@ fun GeoScreen(
     }
 }
 
-@Composable
-private fun MapRoundButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(40.dp)
-            .background(AppPalette.surfaceRaised.copy(alpha = 0.85f), CircleShape)
-            .border(AppDimens.borderWidth, AppPalette.hairline, CircleShape),
-    ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
-            Icon(icon, contentDescription = description, tint = AppPalette.onSurface, modifier = Modifier.size(18.dp))
-        }
-    }
-}

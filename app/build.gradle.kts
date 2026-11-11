@@ -132,6 +132,17 @@ android {
         buildConfig = true
     }
 
+    // S2-3 稳定性基建：报告由 -PcomposeReports=true 显式开启（默认关闭，不拖慢日常编译）。
+    // 产物 = app/build/compose-metrics/{metrics,reports}，机械断言 = compose-stability.sh。
+    composeCompiler {
+        if (project.findProperty("composeReports") == "true") {
+            metricsDestination.set(layout.buildDirectory.dir("compose-metrics/metrics"))
+            reportsDestination.set(layout.buildDirectory.dir("compose-metrics/reports"))
+        }
+        // Kotlin 2.4：Strong Skipping 已默认开启；复数 API 取代已弃用的单文件配置。
+        stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+    }
+
     // Compose-only 工程不依赖 Fragment，ActivityResultLauncher 直接挂 ComponentActivity 时
     // InvalidFragmentVersionForActivityResult 为误报（规则假设存在 < 1.3.0 的 Fragment 依赖）。
     lint {
@@ -167,6 +178,11 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    // S2-2 地基：ViewModel/StateFlow 承载层（MAD 裁决①）+ SavedStateHandle 进程恢复
+    // + collectAsStateWithLifecycle 生命周期安全订阅（coding-standards §2.1）。
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     // Preferences DataStore（MAD 裁决③ 2026-11-11：接管 SharedPreferences 设置持久化；
     // 端口签名不动——SettingsKv 同步面经 runBlocking(IO) 适配，旧 goodtools_settings
@@ -177,6 +193,8 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:5.10.2"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    // ViewModel 协程单测：viewModelScope 需注入 Main 调度器（Dispatchers.setMain）。
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 
