@@ -4,31 +4,27 @@
 # toolbox-script
 # format: v1
 # name: release-r2
-# summary: 一键发布 Android 包到 Cloudflare R2 自更新源：build --release → sha256 → 生成 updates/app-update.json → 上传 apk+清单（--dry-run 试跑）
+# summary: 一键发布 Android 包到 Cloudflare R2 自更新源：gradle assembleRelease → sha256 → 生成 updates/app-update.json → 上传 apk+清单（--dry-run 试跑）
 # trigger: manual
 # platform: unix
 # cat: deploy
 #
-# release-r2 — 一键发布到 Cloudflare R2（应用内自更新源；模板通用件，自 shiguang 提取）
+# release-r2 — 一键发布到 Cloudflare R2（应用内自更新源）
 #
-# 流程: 读 native/version.properties（并存期校验 pubspec 一致）→ flutter build apk --release
-#       （阶段 3 切 gradle assembleRelease）→ 算 sha256 → 生成 updates/app-update.json
-#       → 上传 apk+json 到 R2 公开域
+# 流程: 读 version.properties（唯一版本源，阶段 3 切换后）→ gradlew :app:assembleRelease
+#       → 算 sha256 → 生成 updates/app-update.json → 上传 apk+json 到 R2 公开域
 #
 # 前置:
 #   1) Cloudflare 后台对该 bucket 开启「公开访问」并绑定自定义域（如 update.example.com），
 #      确保 https://<域>/updates/... 可公开 GET（r2.dev 默认域有限速，不建议作生产更新源）
 #   2) 在仓库根 .env（参考 .env.example）或环境变量中配置 R2_* 与域名
 #
-# 用法: bash scripts/release-r2.sh [-n|--dry-run] [--commit]
+# 用法: bash scripts/agent-tools/release-r2.sh [-n|--dry-run] [--commit]
 #   --commit   发布成功后把 updates/app-update.json 提交进仓库（便于追溯）
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_ROOT"
-
-# 阶段 3 布局兼容：native/ 子目录 → 提升为仓根（此时 gradlew/version.properties 直接在根）。
-if [ -d native ]; then NATIVE_DIR="native"; else NATIVE_DIR="."; fi
 
 # 加载本地 .env：仓库根优先，回退 scripts/.env；均不存在则仅用环境变量
 # （须在 --json 预检之前——预检同样依赖凭证变量，晚加载即恒误报缺失）
@@ -40,15 +36,16 @@ fi
 
 JSON_ONLY=0
 case "${1:-}" in
-  --json) JSON_ONLY=1 ;;  # 预检语义：只验前置（node/R2_* 环境变量/pubspec 在位），不执行发布
+  --json) JSON_ONLY=1 ;;  # 预检语义：只验前置（node/gradle/R2_* 凭证/version.properties 在位），不执行发布
 esac
 if [ "$JSON_ONLY" = 1 ]; then
   msg=""; remedy=""; rc=0
   command -v node >/dev/null 2>&1 || { msg="node 未安装"; remedy="安装 node 后重试"; rc=1; }
-  [ $rc -eq 0 ] && { [ -f pubspec.yaml ] || [ -f "$NATIVE_DIR/version.properties" ]; } || { msg="版本源缺失（pubspec.yaml / version.properties 均不在仓库根）"; remedy="cd 仓库根后重试"; rc=1; }
+  [ $rc -eq 0 ] && { [ -f version.properties ]; } || { msg="版本源缺失（version.properties 不在仓库根）"; remedy="cd 仓库根后重试"; rc=1; }
+  [ $rc -eq 0 ] && { [ -x gradlew ]; } || { msg="gradlew 不在仓库根"; remedy="cd 仓库根后重试"; rc=1; }
   [ $rc -eq 0 ] && { for v in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
       [ -n "${!v:-}" ] || { msg="缺环境变量 $v"; remedy="在 .env 或 shell 配置 R2_* 凭证"; rc=1; break; }; done; }
-  [ $rc -eq 0 ] && msg="预检通过：node/凭证/pubspec 就绪"
+  [ $rc -eq 0 ] && msg="预检通过：node/gradle/凭证/版本源就绪"
   if [ $rc -eq 0 ]; then printf '{"status":"OK","severity":"info","message":"%s"}\n' "$msg"
   else printf '{"status":"FAIL","severity":"error","message":"%s","remedy":"%s"}\n' "$msg" "$remedy"; fi
   exit $rc
@@ -79,7 +76,7 @@ while [ $# -gt 0 ]; do
 done
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
-export PATH="$HOME/flutter/bin:$ANDROID_HOME/platform-tools:$PATH"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
 # ---- 校验 ----
 missing=()
@@ -93,41 +90,22 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 command -v node >/dev/null 2>&1 || { echo "FAIL: 需要 node（本机应已具备）"; exit 1; }
-command -v flutter >/dev/null 2>&1 || command -v "$HOME/flutter/bin/flutter" >/dev/null 2>&1 || { echo "FAIL: flutter 不可用"; exit 1; }
+[ -x gradlew ] || { echo "FAIL: gradlew 不在仓库根"; exit 1; }
+[ -d "$ANDROID_HOME" ] || [ -f local.properties ] || { echo "FAIL: Android SDK 不可用（ANDROID_HOME 或 local.properties sdk.dir）"; exit 1; }
 
-# ---- 版本（阶段 3 解耦准备）----
-# 优先 native/version.properties；并存期若 pubspec.yaml 也在，必须与 native 一致
-# （bump-version 双写保证），不一致即 fail-visible，避免清单版本与实际 APK 漂移。
-NATIVE_VERSION_FILE="$NATIVE_DIR/version.properties"
-if [ -f "$NATIVE_VERSION_FILE" ]; then
-  VERSION_NAME="$(grep -m1 '^versionName=' "$NATIVE_VERSION_FILE" | cut -d= -f2 || true)"
-  VERSION_CODE="$(grep -m1 '^versionCode=' "$NATIVE_VERSION_FILE" | cut -d= -f2 || true)"
-  if [ -f pubspec.yaml ]; then
-    VERSION_LINE="$(grep -m1 '^version:' pubspec.yaml)"
-    PUB_NAME="$(echo "$VERSION_LINE" | sed -E 's/.*:\s*([0-9.]+)\+.*/\1/')"
-    PUB_CODE="$(echo "$VERSION_LINE" | sed -E 's/.*\+([0-9]+).*/\1/')"
-    if [ "$PUB_NAME" != "$VERSION_NAME" ] || [ "$PUB_CODE" != "$VERSION_CODE" ]; then
-      echo "FAIL: 版本源不一致：native=$VERSION_NAME+$VERSION_CODE pubspec=$PUB_NAME+$PUB_CODE"
-      echo "      先跑 toolbox run bump-version --build 同步双源"
-      exit 1
-    fi
-  fi
-else
-  VERSION_LINE="$(grep -m1 '^version:' pubspec.yaml)"
-  VERSION_NAME="$(echo "$VERSION_LINE" | sed -E 's/.*:\s*([0-9.]+)\+.*/\1/')"
-  VERSION_CODE="$(echo "$VERSION_LINE" | sed -E 's/.*\+([0-9]+).*/\1/')"
-fi
-# 应用包名：优先 native gradle，回退 Flutter android/（阶段 3 退役后仍可用）
-APP_ID="$(grep -m1 'applicationId' "$NATIVE_DIR/app/build.gradle.kts" 2>/dev/null | sed -E 's/.*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/' || true)"
-if [ -z "$APP_ID" ]; then
-  APP_ID="$(grep -m1 'applicationId' android/app/build.gradle.kts | sed -E 's/.*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/' || true)"
-fi
+# ---- 版本（version.properties = 唯一版本源，阶段 3 切换定版）----
+VERSION_NAME="$(grep -m1 '^versionName=' version.properties | cut -d= -f2 || true)"
+VERSION_CODE="$(grep -m1 '^versionCode=' version.properties | cut -d= -f2 || true)"
+[ -n "$VERSION_NAME" ] && [ -n "$VERSION_CODE" ] || { echo "FAIL: version.properties 缺 versionName/versionCode 行"; exit 1; }
+# 应用包名：gradle 唯一出处
+APP_ID="$(grep -m1 'applicationId' app/build.gradle.kts 2>/dev/null | sed -E 's/.*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/' || true)"
+[ -n "$APP_ID" ] || { echo "FAIL: 未能从 app/build.gradle.kts 解析 applicationId"; exit 1; }
 [ -z "$CHANGELOG" ] && CHANGELOG="$(git log -1 --pretty=%s 2>/dev/null || echo '')"
 # 转义 json 字符串中的反斜杠与双引号
 CHANGELOG_ESC="${CHANGELOG//\\/\\\\}"
 CHANGELOG_ESC="${CHANGELOG_ESC//\"/\\\"}"
 
-APK="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+APK="app/build/outputs/apk/release/app-release.apk"
 PUBLIC_BASE="https://${R2_PUBLIC_DOMAIN}"
 # APK 用版本化 key（不可变对象）：固定 key 会被公开域 CDN 启发式缓存串版
 # （2026-10-15 实测：28021 上传后公开域仍返回 28020 旧字节，客户端 sha256 校验失败）
@@ -140,9 +118,7 @@ echo "更新源 URL（填 App 更新页）: ${SRC_URL}"
 
 if [ "$DRY_RUN" = 1 ]; then
   echo "[dry-run] 将执行:"
-  echo "  flutter pub get"
-  echo "  flutter analyze"
-  echo "  flutter build apk --release --split-per-abi --target-platform android-arm64 -P force-version-code-ignoring-abi=true --dart-define=UPDATE_SOURCE_URL=\"$SRC_URL\""
+  echo "  ./gradlew :app:assembleRelease"
   echo "  sha256sum $APK"
   echo "  生成 updates/app-update.json (apkUrl=$APK_URL)"
   echo "  node scripts/agent-tools/upload-r2.mjs $APK $APK_KEY application/vnd.android.package-archive"
@@ -150,10 +126,8 @@ if [ "$DRY_RUN" = 1 ]; then
   exit 0
 fi
 
-# ---- 构建 ----
-flutter pub get
-flutter analyze
-flutter build apk --release --split-per-abi --target-platform android-arm64 -P force-version-code-ignoring-abi=true --dart-define=UPDATE_SOURCE_URL="$SRC_URL"
+# ---- 构建（gradle 唯一构建链，Flutter 已退役）----
+./gradlew :app:assembleRelease
 
 [ -f "$APK" ] || { echo "FAIL: 构建产物不存在: $APK"; exit 1; }
 SHA="$(sha256sum "$APK" | cut -d' ' -f1)"

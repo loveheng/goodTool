@@ -132,6 +132,11 @@ native/
 
 ## 决策日志
 
+- [2026-11-11] [SSOT 修正]: 天气左滑删除交互 旧 <滑过阈值松手即删（纯手势）> ➔ 中间态 <停驻露出点删钮> ➔ 新 <快甩即删（手势主通道恢复）+ 慢拖露钮点删（兜底）>，回归 ui-design §4.8「手势为主、点按为可见冗余」。
+- [2026-11-11] [拍板]: 日历页极简化（用户口径：悬浮控件挤占功能面积）——档位切换仅靠甩出/缩进手势，页头 Refresh 图标为唯一可见兜底（用户口径豁免 §4.8「每条手势保留等价可见控件」的一次性例外，留痕）；把手行点按=关闭、✕/全屏钮删除，滚动接力（nestedScroll）承担升降档。
+
+- [2026-11-10] [拍板+执行]: 用户确认「现在全量切换」——阶段 3 当日执行：native/ 提升为仓根（Binder SDK 离线仓路径 `../goodhub-mcp-sdk/dist/maven-repo`、SDK 升 0.6.0）、退役 `android/`+`lib/`+`test/`+`pubspec*`、构建/发布链切 gradle（bump-version=version.properties 唯一版本源、release-r2=assembleRelease、build-apk/pre-commit-gate 去 Flutter 分派）、arch-guard 退役（红线机械守卫改 gradle 门禁 + Review）、AGENTS.md/workflow skill/goodTools-ui skill/coding-standards.md/index.md/ui-design.md 同轮勘误。真机走查与 Native Key 未到位（用户知情接受，git 历史可回退）。
+
 - [2026-11-09] [准入]: S2 结构性引入（技术栈级重构；六条否决信号在语言层全相关——公共接口/全局状态/双路分支均命中），须先出结构性方案再进拆解
 - [2026-11-10] [拍板]: lunar 引擎引入 `cn.6tail:lunar:1.7.8` Maven 依赖（6tail 官方 Java 移植，与仓内 Dart 包同作者同版本，MIT 零传递依赖），替代手翻 ~5000 行天文算法
 - [2026-11-10] [拍板]: 日历月格信息层用内置 `CnHolidayProvider.cnHolidayBundled`（离线 2026 表），与 MCP 工具面 ICS 驱动源的口径差异登记待办收敛

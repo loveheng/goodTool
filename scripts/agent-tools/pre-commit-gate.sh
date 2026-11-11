@@ -1,32 +1,31 @@
-#!/bin/sh
-# pre-commit 聚合门禁：提交前机械拦截——arch-guard 架构硬约束 + docs-lint 文档规范
-# + native/ 改动的 gradle 门禁。复用既有单工具而非重写规则；哪条路径无改动就跳过。
-# docs-lint 在全局池（toolbox run docs-lint），arch-guard 为本池兄弟脚本。
+#!/bin/bash
+# pre-commit-gate — 提交前门禁：按改动范围分派 docs-lint（docs/）与 gradle 门禁（仓根原生工程）。
+# 阶段 3 切换：Flutter（lib/ + arch-guard）已退役，Kotlin 侧门禁 = gradle 编译与单测。
 #
 # toolbox-script
 # format: v1
 # name: pre-commit-gate
-# summary: 提交前门禁：按改动范围分派 arch-guard（lib/）、docs-lint（docs/）与 gradle 门禁（native/），任一 FAIL 拒绝提交
+# summary: 提交前门禁：按改动范围分派 docs-lint（docs/）与 gradle 门禁（app/core/版本源），任一 FAIL 拒绝提交
 # trigger: pre-commit
-# after: arch-guard,docs-lint
+# after: docs-lint
 # cat: test
 # alias: pcg
 # platform: unix
 # self-test: --self-test
 
 set -u
-ROOT=''; LIB_TOUCHED=0; DOC_TOUCHED=0; NATIVE_TOUCHED=0; SELF_TEST=0; JSON_ONLY=0
+ROOT=''; DOC_TOUCHED=0; NATIVE_TOUCHED=0; SELF_TEST=0; JSON_ONLY=0
 
 usage() {
   cat <<'EOF'
 用法: pre-commit-gate.sh [选项]      （toolbox run pre-commit-gate [选项] 等价）
-  提交前门禁：git 取暂存区改动，涉及 lib/ 跑 arch-guard，docs/ 跑 docs-lint，
-  native/ 跑 gradle 编译与内核单测；任一 FAIL → exit 1 拒绝提交
+  提交前门禁：git 取暂存区改动，涉及 docs/ 跑 docs-lint，涉及原生工程
+  （app/ core/ gradle 文件与版本源）跑 gradle 编译与内核单测；任一 FAIL → exit 1 拒绝提交
   （规则本身在各自工具内，本脚本只做分派与聚合）。
 选项:
   --root <目录>  指定仓库根（默认 git 顶层 / 当前目录）
   --json         只输出一行 JSON 结论（供 AI/钩子判定，不打印明细）
-  --self-test    金丝雀自测：证明能抓到坏样本
+  --self-test    金丝雀自测：证明能抓到坏样本（gradlew 桩，离线可跑）
   -h | --help    显示本帮助
 退出码: 0=通过 1=检查未通过 2=自身故障
 EOF
@@ -41,17 +40,21 @@ json_out() { # $1=status $2=severity $3=message $4=remedy(可空)；只打印，
   fi
 }
 
+# --json 硬契约：stdout 必须只有一行 JSON——进度/跳过提示一律改走 stderr。
+log() {
+  if [ "$JSON_ONLY" -eq 1 ]; then echo "$@" >&2; else echo "$@"; fi
+}
+
 detect_touched() {
   # 暂存区有内容按暂存区，否则按工作区相对 HEAD（覆盖 git add -A 前的 pre-commit 直跑）
+  # 原生工程 = 仓根 app/ core/ gradle 文件与版本源（阶段 3：native/ 子目录布局已退役）。
+  local paths="app core version.properties settings.gradle.kts build.gradle.kts gradle gradlew gradle.properties"
   if git -C "$ROOT" diff --cached --quiet 2>/dev/null; then
-    LIB_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- lib | wc -l)
     DOC_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- docs | wc -l)
-    # 阶段 3 布局兼容：native/ 子目录与「提升为仓根」后的 app/ core/ 版本源都算原生改动。
-    NATIVE_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- native app core version.properties settings.gradle.kts build.gradle.kts | wc -l)
+    NATIVE_TOUCHED=$(git -C "$ROOT" diff --name-only HEAD -- $paths | wc -l)
   else
-    LIB_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- lib | wc -l)
     DOC_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- docs | wc -l)
-    NATIVE_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- native app core version.properties settings.gradle.kts build.gradle.kts | wc -l)
+    NATIVE_TOUCHED=$(git -C "$ROOT" diff --cached --name-only -- $paths | wc -l)
   fi
   return 0
 }
@@ -61,29 +64,25 @@ run() {
   [ -d "$ROOT/.git" ] || { echo "FAIL 自身故障: $ROOT 不是 git 仓库"; return 2; }
   detect_touched
   local rc=0 agg=0
-  if [ "$LIB_TOUCHED" -gt 0 ]; then
-    echo "==> pre-commit-gate: lib/ 有改动，跑 arch-guard"
-    if [ -f "$SCRIPT_DIR/arch-guard.sh" ]; then
-      bash "$SCRIPT_DIR/arch-guard.sh" --root "$ROOT" || { rc=1; agg=$((agg+1)); }
-    else
-      echo "⚠ arch-guard.sh 缺失，跳过（fail-open）"
-    fi
-  fi
   if [ "$DOC_TOUCHED" -gt 0 ]; then
-    echo "==> pre-commit-gate: docs/ 有改动，跑 docs-lint（全局池）"
+    log "==> pre-commit-gate: docs/ 有改动，跑 docs-lint（全局池）"
     if command -v toolbox >/dev/null 2>&1; then
       ( cd "$ROOT" && toolbox run docs-lint ) >/dev/null 2>&1 || { rc=1; agg=$((agg+1)); }
     else
-      echo "⚠ toolbox 不可用，docs-lint 跳过（fail-open）"
+      log "⚠ toolbox 不可用，docs-lint 跳过（fail-open）"
     fi
   fi
   if [ "$NATIVE_TOUCHED" -gt 0 ]; then
-    echo "==> pre-commit-gate: native/ 有改动，跑 gradle 门禁（:app:compileDebugKotlin :core:test）"
-    if [ -d "$ROOT/native" ]; then NATIVE_DIR="$ROOT/native"; else NATIVE_DIR="$ROOT"; fi
-    if [ -x "$NATIVE_DIR/gradlew" ] && { [ -n "${ANDROID_HOME:-}" ] || [ -d "${HOME:-}/android-sdk" ]; }; then
-      ( cd "$NATIVE_DIR" && ./gradlew :app:compileDebugKotlin :core:test --console=plain ) || { rc=1; agg=$((agg+1)); }
+    log "==> pre-commit-gate: 原生工程有改动，跑 gradle 门禁（:app:compileDebugKotlin :core:test）"
+    if [ -x "$ROOT/gradlew" ] && { [ -n "${ANDROID_HOME:-}" ] || [ -d "${HOME:-}/android-sdk" ] || grep -q '^sdk.dir=' "$ROOT/local.properties" 2>/dev/null; }; then
+      if [ "$JSON_ONLY" -eq 1 ]; then
+        # --json 硬契约：stdout 只留一行 JSON，gradle 进度全部让道 stderr。
+        ( cd "$ROOT" && ./gradlew :app:compileDebugKotlin :core:test --console=plain >&2 ) || { rc=1; agg=$((agg+1)); }
+      else
+        ( cd "$ROOT" && ./gradlew :app:compileDebugKotlin :core:test --console=plain ) || { rc=1; agg=$((agg+1)); }
+      fi
     else
-      echo "⚠ native/gradlew 或 Android SDK 不可用，gradle 门禁跳过（fail-open）"
+      log "⚠ gradlew 或 Android SDK 不可用，gradle 门禁跳过（fail-open）"
     fi
   fi
   if [ "$rc" -eq 0 ]; then
@@ -91,35 +90,35 @@ run() {
       json_out "OK" "info" "pre-commit门禁通过" ""
       return 0
     fi
-    echo "OK: pre-commit 门禁通过（lib 改动=$LIB_TOUCHED docs 改动=$DOC_TOUCHED native 改动=$NATIVE_TOUCHED）"
+    echo "OK: pre-commit 门禁通过（docs 改动=$DOC_TOUCHED native 改动=$NATIVE_TOUCHED）"
     return 0
   fi
   if [ "$JSON_ONLY" -eq 1 ]; then
-    json_out "FAIL" "error" "pre-commit门禁: $agg 项未过（lib=$LIB_TOUCHED docs=$DOC_TOUCHED native=$NATIVE_TOUCHED）" "裸跑对应工具看明细；历史遗留加各工具白名单只减不增"
+    json_out "FAIL" "error" "pre-commit门禁: $agg 项未过（docs=$DOC_TOUCHED native=$NATIVE_TOUCHED）" "裸跑对应工具看明细"
     return 1
   fi
   echo "FAIL: $agg 项门禁未过，禁止提交"
-  echo "[remedy] 裸跑对应工具看逐条明细；历史遗留豁免加各工具白名单（只减不增）"
+  echo "[remedy] 裸跑对应工具看逐条明细"
   return 1
 }
 
 self_test() {
-  local tmp rc=0
+  # 金丝雀：用 gradlew 桩（exit 1 / exit 0）验证分派与聚合，无需真 gradle 离线可跑。
+  local tmp bad_rc good_rc
   tmp=$(mktemp -d) || return 2
   (
-    cd "$tmp" && git init -q . && mkdir -p lib/ui docs
-    echo 'void x() {}' > lib/ui/bad.dart
-    git add -A
+    cd "$tmp" && git init -q .
     git -c user.email=t@t -c user.name=t commit -qm init --allow-empty
-    # 坏样本：UI 层直连 repo 写（arch-guard R1 应抓到）
-    printf "void f() { repo.addBlock(x); }\n" > lib/ui/bad.dart
+    printf '#!/bin/sh\nexit 1\n' > gradlew && chmod +x gradlew
+    echo 'broken' > app-placeholder.txt
+    mkdir -p app && echo 'x' > app/staged.kt
     git add -A
   )
   sh "$0" --root "$tmp" >/dev/null 2>&1
-  local bad_rc=$?
-  ( cd "$tmp" && printf 'void ok() {}\n' > lib/ui/bad.dart && git add -A )
+  bad_rc=$?
+  ( cd "$tmp" && printf '#!/bin/sh\nexit 0\n' > gradlew && chmod +x gradlew && git add -A )
   sh "$0" --root "$tmp" >/dev/null 2>&1
-  local good_rc=$?
+  good_rc=$?
   rm -rf "$tmp"
   if [ "$bad_rc" -eq 1 ] && [ "$good_rc" -eq 0 ]; then
     echo "self-test PASS: 坏样本被拦(exit 1)、净样本放行(exit 0)"

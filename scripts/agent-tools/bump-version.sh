@@ -1,10 +1,10 @@
 #!/bin/bash
-# bump-version — pubspec.yaml 版本号更新脚本（模板通用件，自 shiguang 提取）
+# bump-version — version.properties 版本号更新脚本（阶段 3 切换：version.properties 即唯一版本源）
 #
 # toolbox-script
 # format: v1
 # name: bump-version
-# summary: 更新 pubspec.yaml 版本：bump 版本段/仅加 build 号/--set 显式；同步 native/version.properties（存在时）；自动探测设备已装版本，降级风险时自动追平 build 号
+# summary: 更新 version.properties 版本：bump 版本段/仅加 build 号/--set 显式；自动探测设备已装版本，降级风险时自动追平 build 号
 # trigger: manual
 # platform: unix
 # cat: build
@@ -15,16 +15,16 @@ set -euo pipefail
 MODE=""        # major|minor|patch|build(仅加 build 号)
 SET_SPEC=""    # 显式 x.y.z+w
 DRY_RUN=0
-PUBSPEC="pubspec.yaml"
-PKG=""   # applicationId：留空则自 android/app/build.gradle.kts 自动探测（applicationId 行）
-ABI_OFFSET=0              # 整包发布：versionCode = pub build 号 + ABI_OFFSET（拆分包才非 0）
+VERSION_FILE=""  # 留空则自仓库根 version.properties 解析
+PKG="com.goodhub.goodtools"   # applicationId（设备探测用）
+ABI_OFFSET=0              # 整包发布：versionCode = build 号 + ABI_OFFSET（拆分包才非 0）
 SKIP_DEVICE=0
 GUARD=0
 
 usage() {
   cat <<'EOF'
 用法: bump-version.sh [选项]        （toolbox run bump-version [选项] 等价）
-作用: 修改 <repo>/pubspec.yaml 的 version: 行（版本段 x.y.z 与 build 号 w）
+作用: 修改 <repo>/version.properties 的 versionName / versionCode
 选项:
   --patch       版本段 +0.0.1（默认）
   --minor       版本段 +0.1.0
@@ -34,8 +34,8 @@ usage() {
   --no-device   跳过设备已装版本探测（CI/无 adb 环境）
   --guard       只读+按需守卫：仅当设备已装版本会导致降级时才抬高 build 号，否则不动文件
                 （供 build-apk 等脚本构建前调用，平时 bump 用 --patch/--build/--set）
-  -f <file>     指定 pubspec 路径（默认 repo 根 pubspec.yaml）
-  -n, --dry-run 只打印将写入的新版本行，不落盘
+  -f <file>     指定 version.properties 路径（默认 repo 根）
+  -n, --dry-run 只打印将写入的新版本，不落盘
   --json        快速预检（一行 JSON 结论，读当前版本，不修改）
   -h, --help    本帮助
 说明: 裸跑（带 --patch/--minor/--major/--build/--set 之一）才修改文件；
@@ -51,23 +51,21 @@ json_out() { # status severity message remedy
   fi
 }
 
-# 从 pubspec 提取当前 version 值（取首个 ^version: 行；剥离行尾 # 注释）
-read_version() {
-  grep -m1 -E '^[[:space:]]*version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+' "$PUBSPEC" \
-    | sed -E 's/^[[:space:]]*version:[[:space:]]*//' \
-    | sed -E 's/[[:space:]]*#.*$//'
+resolve_version_file() {
+  if [ -n "$VERSION_FILE" ]; then printf '%s\n' "$VERSION_FILE"; return; fi
+  if [ -f "version.properties" ]; then printf '%s\n' "version.properties"; fi
 }
 
-# 阶段 3 布局兼容：native/ 仍是子目录时 version.properties 在其下，
-# 提升为仓根后 version.properties 直接在仓库根；两种布局取同一份版本源。
-resolve_native_version() {
-  local base
-  base="$(cd "$(dirname "$PUBSPEC")" && pwd)"
-  if [ -f "$base/native/version.properties" ]; then
-    printf '%s\n' "$base/native/version.properties"
-  elif [ -f "$base/version.properties" ]; then
-    printf '%s\n' "$base/version.properties"
-  fi
+# 读当前版本：versionName=x.y.z versionCode=w（缺字段视整体缺失）
+read_version() {
+  local vf
+  vf="$(resolve_version_file)" || return 1
+  [ -n "$vf" ] || return 1
+  local name code
+  name="$(grep -m1 -E '^versionName=[0-9]+\.[0-9]+\.[0-9]+' "$vf" | cut -d= -f2 || true)"
+  code="$(grep -m1 -E '^versionCode=[0-9]+' "$vf" | cut -d= -f2 || true)"
+  [ -n "$name" ] || return 1
+  printf '%s+%s\n' "$name" "${code:-0}"
 }
 
 while [ $# -gt 0 ]; do
@@ -80,18 +78,14 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "FAIL: --set 需要 x.y.z+w 参数"; usage; exit 2; }
       SET_SPEC="$2"; shift
       ;;
-    -f) [ $# -ge 2 ] || { echo "FAIL: -f 需要文件路径"; exit 2; }; PUBSPEC="$2"; shift ;;
+    -f) [ $# -ge 2 ] || { echo "FAIL: -f 需要文件路径"; exit 2; }; VERSION_FILE="$2"; shift ;;
     --no-device) SKIP_DEVICE=1 ;;
     --guard) GUARD=1 ;;
     -n|--dry-run) DRY_RUN=1 ;;
     --json)
-      if [ ! -f "$PUBSPEC" ]; then
-        json_out FAIL error "pubspec 不存在: $PUBSPEC" "确认在 repo 根运行或用 -f 指定路径"
-        exit 1
-      fi
       CUR="$(read_version || true)"
       if [ -z "$CUR" ]; then
-        json_out FAIL error "pubspec 中未找到 version 行" "检查 $PUBSPEC 顶层 version: 字段格式 x.y.z+w"
+        json_out FAIL error "version.properties 缺失或格式非法" "确认在 repo 根运行（versionName=x.y.z versionCode=w）"
         exit 1
       fi
       json_out OK info "当前版本 $CUR，可裸跑 --patch/--minor/--major/--build/--set 更新"
@@ -111,30 +105,27 @@ done
   usage
   exit 2
 }
-[ -f "$PUBSPEC" ] || { echo "FAIL: pubspec 不存在: $PUBSPEC"; echo "[remedy] 在 repo 根运行，或 -f 指定 pubspec 路径"; exit 2; }
+VF="$(resolve_version_file)"
+[ -n "$VF" ] && [ -f "$VF" ] || { echo "FAIL: version.properties 不存在（repo 根）"; exit 2; }
 
-CUR="$(read_version || true)"
-[ -n "$CUR" ] || { echo "FAIL: 未在 $PUBSPEC 找到 version 行"; exit 2; }
-
+CUR="$(read_version)"
 CUR_VER="${CUR%%+*}"
-CUR_BUILD=""
-case "$CUR" in *+*) CUR_BUILD="${CUR#*+}" ;; esac
+CUR_BUILD="${CUR#*+}"
 IFS='.' read -r MA MI PA <<< "$CUR_VER"
 
 # ---- 设备已装版本探测（防 INSTALL_FAILED_VERSION_DOWNGRADE）----
-# 约定：装到手机的 versionCode = pub build 号 + ABI_OFFSET（整包=0）
-# 目标：pub build 号使得「pub 号 + OFFSET」> 设备已装 code，否则自动抬高 build 号追平
+# 约定：装到手机的 versionCode = build 号 + ABI_OFFSET（整包=0）
 DEVICE_CODE=""
 if [ "$SKIP_DEVICE" = 0 ] && command -v adb >/dev/null 2>&1 && adb devices 2>/dev/null | grep -q 'device$'; then
   DEVICE_CODE="$(adb shell dumpsys package "$PKG" 2>/dev/null | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2 || true)"
   if [ -n "$DEVICE_CODE" ]; then
-    echo "设备 $PKG 已装 versionCode: $DEVICE_CODE（约定 pub 号+${ABI_OFFSET}）"
+    echo "设备 $PKG 已装 versionCode: $DEVICE_CODE（约定 build 号+${ABI_OFFSET}）"
   else
     echo "设备已连接但未安装 $PKG，跳过追平"
   fi
 fi
 
-# 设备要求的最低 pub build 号（有偏移时）；无偏移/未装/无设备时为空
+# 设备要求的最低 build 号（有偏移时）；无偏移/未装/无设备时为空
 MIN_BUILD=""
 if [ -n "$DEVICE_CODE" ]; then
   MIN_BUILD=$(( DEVICE_CODE - ABI_OFFSET + 1 ))
@@ -142,8 +133,6 @@ fi
 
 # ---- 计算新版本 ----
 if [ "$GUARD" = 1 ]; then
-  # 守卫模式：版本段不动，build 号取 max(原号+1, 设备底线)——无降级风险时结果=原号+1 仍会写入；
-  # 若原号已 >= 底线则只在原号+1 与底线间取大，行为与 --build 一致
   NEW_VER="$CUR_VER"
   NEW_BUILD=$(( ${CUR_BUILD:-0} + 1 ))
 elif [ -n "$SET_SPEC" ]; then
@@ -186,68 +175,26 @@ if ! printf '%s' "$NEW_VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
   exit 2
 fi
 
-NEW="$NEW_VER"
-[ -n "$NEW_BUILD" ] && NEW="$NEW+$NEW_BUILD"
-
 echo "当前: $CUR"
-echo "目标: $NEW"
+echo "目标: $NEW_VER+$NEW_BUILD"
 
 if [ "$DRY_RUN" = 1 ]; then
-  echo "[dry-run] 将把 $PUBSPEC 的 version 行替换为: version: $NEW（未动真目标）"
-  NATIVE_DRY="$(resolve_native_version)"
-  if [ -f "$NATIVE_DRY" ]; then
-    echo "[dry-run] 并同步 $NATIVE_DRY → versionName=$NEW_VER versionCode=${NEW_BUILD:-${CUR_BUILD:-1}}"
-  fi
+  echo "[dry-run] 将把 $VF 更新为 versionName=$NEW_VER versionCode=$NEW_BUILD（未动真目标）"
   exit 0
 fi
 
-# ---- 写入（仅替换首个 version 行，其余原样）----
-TMP="$PUBSPEC.bump-tmp"
-REPLACED=0
-while IFS= read -r line; do
-  if [ "$REPLACED" = 0 ] && printf '%s' "$line" | grep -qE '^[[:space:]]*version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+'; then
-    INDENT="${line%%version:*}"
-    # 保留原行行尾注释：去掉行首到版本号为止的前缀，余下即注释
-    COMMENT="$(printf '%s' "$line" | sed -E 's/^[^#]*version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+(\+[0-9]+)?[[:space:]]*//' || true)"
-    case "$COMMENT" in \#*) printf '%sversion: %s %s\n' "$INDENT" "$NEW" "$COMMENT" ;;
-    *) printf '%sversion: %s\n' "$INDENT" "$NEW" ;; esac
-    REPLACED=1
-  else
-    printf '%s\n' "$line"
-  fi
-done < "$PUBSPEC" > "$TMP"
-
-if [ "$REPLACED" = 0 ]; then
-  rm -f "$TMP"
-  echo "FAIL: 写入时未匹配到 version 行，文件未改动"
-  exit 2
-fi
-mv "$TMP" "$PUBSPEC"
+# ---- 写入（sed 原位替换 versionName/versionCode 行，其余原样）----
+TMP="$VF.bump-tmp"
+sed -E \
+  -e "s/^versionName=.*/versionName=$NEW_VER/" \
+  -e "s/^versionCode=.*/versionCode=$NEW_BUILD/" \
+  "$VF" > "$TMP"
+mv "$TMP" "$VF"
 
 # ---- 复核 ----
 AFTER="$(read_version)"
-if [ "$AFTER" != "$NEW" ]; then
-  echo "FAIL: 写入后复核不一致（期望 $NEW，实际 $AFTER）"
+if [ "$AFTER" != "$NEW_VER+$NEW_BUILD" ]; then
+  echo "FAIL: 写入后复核不一致（期望 $NEW_VER+$NEW_BUILD，实际 $AFTER）"
   exit 2
 fi
-echo "OK: $PUBSPEC version 已更新为 $AFTER"
-
-# ---- 同步 native 版本源（阶段 3 解耦准备）----
-# 并存期双写：pubspec 与 native/version.properties 必须一致，release-r2 会校验；
-# 阶段 3 退役 pubspec 后，native/version.properties 即唯一版本源。
-NATIVE_VERSION="$(resolve_native_version)"
-if [ -f "$NATIVE_VERSION" ]; then
-  NATIVE_CODE="${NEW_BUILD:-${CUR_BUILD:-1}}"
-  NATIVE_TMP="$NATIVE_VERSION.bump-tmp"
-  sed -E \
-    -e "s/^versionName=.*/versionName=$NEW_VER/" \
-    -e "s/^versionCode=.*/versionCode=$NATIVE_CODE/" \
-    "$NATIVE_VERSION" > "$NATIVE_TMP"
-  mv "$NATIVE_TMP" "$NATIVE_VERSION"
-  NATIVE_AFTER="$(grep -m1 '^versionCode=' "$NATIVE_VERSION" | cut -d= -f2)"
-  if [ "$NATIVE_AFTER" != "$NATIVE_CODE" ]; then
-    echo "FAIL: native 版本源同步后复核不一致（期望 $NATIVE_CODE，实际 $NATIVE_AFTER）"
-    exit 2
-  fi
-  echo "OK: 同步 native/version.properties → versionName=$NEW_VER versionCode=$NATIVE_CODE"
-fi
+echo "OK: $VF 已更新为 versionName=$NEW_VER versionCode=$NEW_BUILD"

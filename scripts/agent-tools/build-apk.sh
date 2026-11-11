@@ -1,10 +1,10 @@
 #!/bin/bash
-# build-apk — Android 编译脚本（模板通用件，自 shiguang 提取）（默认 debug 包，--release release 分包，--abi 指定平台）
+# build-apk — Android 编译（阶段 3 切换：gradle 唯一构建链，Flutter 已退役）
 #
 # toolbox-script
 # format: v1
 # name: build-apk
-# summary: Android 编译：analyze+构建+产物校验，默认 debug 包，--release/--fat 切 release，--abi 指定平台
+# summary: Android 编译：测试+构建+产物校验，默认 debug 包，--release 切 release，--install 装机
 # trigger: manual
 # platform: unix
 # alias: apk
@@ -13,26 +13,20 @@ set -euo pipefail
 
 BUILD_DEBUG=0
 BUILD_RELEASE=0
-BUILD_FAT=0
 INSTALL_AFTER=0
 RUN_ANALYZE=1
 FRESH_DAEMON=0
 DRY_RUN=0
-ABI_SPEC="arm64"
 
 usage() {
   cat <<'EOF'
 用法: build-apk.sh [选项]        （toolbox run build-apk [选项] 等价）
-  默认: flutter analyze + debug 包构建（产物 app-debug.apk）
+  默认: gradle 测试门槛 + debug 包构建（产物 app-debug.apk）
 选项:
-  --abi <平台>  指定目标平台，逗号分隔可组合（对 --release 分包生效；--debug 不生效）：
-                arm64（默认，= arm64-v8a）/ arm|armv7（= armeabi-v7a）/ x64（= x86_64）
-                例: --abi arm  --abi arm64,x64
   --debug       构建 debug 包（现为默认，保留兼容显式调用）
-  --release     构建 arm64 release 分包（--abi 可换平台/组合，原默认行为）
-  --fat         构建 release 整包（三架构全含，自更新兜底用）
-  --install     构建成功后 adb 安装到已连接手机（多产物时装第一个匹配的）
-  --skip-test   跳过 flutter analyze 门槛（0 issue 交付线）
+  --release     构建 release 包（自更新发布走 release-r2，本命令作验证）
+  --install     构建成功后 adb 安装到已连接手机
+  --skip-test   跳过 gradle 测试门槛（:app:testDebugUnitTest + :core:test）
   --fresh       先停掉 gradle 守护进程（构建锁被占/产物串台时用）
   -n, --dry-run 只打印将执行的步骤，不真正构建
   --json        环境快速预检（一行 JSON 结论，不执行构建）
@@ -45,69 +39,26 @@ fail_remedy() {
   case "$1" in
     *"Timeout waiting to lock"*|*"waiting for a lock"*)
       echo "[remedy] gradle 项目锁被占：加 --fresh 重跑本脚本（或 pkill -f '[G]radleDaemon' 后重试）" ;;
-    *"Connection timed out"*|*"Failed to establish a new connection"*|*"Connection reset"*)
-      echo "[remedy] pub/maven 网络偶发停滞：直接重跑本脚本；pub 卡死清理 ~/.pub-cache/_temp 后再试" ;;
   esac
-}
-
-# 平台别名 → flutter target-platform + 分包产物名 + abi 标签
-resolve_abi() {
-  case "$1" in
-    arm64|arm64-v8a)      echo "android-arm64 app-arm64-v8a-release.apk arm64-v8a" ;;
-    arm|armv7|armeabi-v7a) echo "android-arm app-armeabi-v7a-release.apk armeabi-v7a" ;;
-    x64|x86_64)            echo "android-x64 app-x86_64-release.apk x86_64" ;;
-    *) return 1 ;;
-  esac
-}
-
-# 解析 ABI_SPEC（逗号分隔）→ TP 串 / 产物列表 / abi 标签列表；非法平台 exit 2
-parse_abis() {
-  local old_ifs="$IFS"
-  IFS=','
-  TP_JOINED=""
-  ARTIFACTS=""
-  ABI_LABELS=""
-  for a in $ABI_SPEC; do
-    a="$(echo "$a" | tr -d ' ')"
-    [ -z "$a" ] && continue
-    r="$(resolve_abi "$a")" || {
-      IFS="$old_ifs"
-      echo "FAIL: 未知平台 '$a'（支持: arm64 / arm|armv7 / x64）"
-      exit 2
-    }
-    tp="${r%% *}"; rest="${r#* }"
-    art="${rest%% *}"; label="${rest#* }"
-    TP_JOINED="${TP_JOINED:+$TP_JOINED,}$tp"
-    ARTIFACTS="$ARTIFACTS build/app/outputs/flutter-apk/$art"
-    ABI_LABELS="${ABI_LABELS:+$ABI_LABELS,}$label"
-  done
-  # 必须还原 IFS：下游 $BUILD_CMD / $ARTIFACTS 无引号展开依赖默认空格分词，
-  # 残留 IFS=',' 会让整串命令被当作单个命令名（command not found）
-  IFS="$old_ifs"
 }
 
 precheck_json() {
-  if ! command -v flutter >/dev/null 2>&1 && [ ! -x "$HOME/flutter/bin/flutter" ]; then
-    printf '{"status":"FAIL","severity":"error","message":"flutter 不可用","remedy":"确认 ~/flutter 存在并 export PATH=$HOME/flutter/bin:$PATH"}\n'
+  if [ ! -x gradlew ]; then
+    printf '{"status":"FAIL","severity":"error","message":"gradlew 不在仓库根","remedy":"cd 仓库根后重试"}\n'
     exit 1
   fi
-  if [ ! -d "${ANDROID_HOME:-$HOME/android-sdk}" ]; then
-    printf '{"status":"FAIL","severity":"error","message":"android-sdk 不存在","remedy":"设置 ANDROID_HOME 或安装 Android SDK"}\n'
+  if [ ! -d "${ANDROID_HOME:-$HOME/android-sdk}" ] && ! grep -q '^sdk.dir=' local.properties 2>/dev/null; then
+    printf '{"status":"FAIL","severity":"error","message":"android-sdk 不可用","remedy":"设置 ANDROID_HOME 或在 local.properties 写 sdk.dir"}\n'
     exit 1
   fi
-  printf '{"status":"OK","severity":"info","message":"环境预检通过：flutter 与 android-sdk 就绪，可裸跑构建"}\n'
+  printf '{"status":"OK","severity":"info","message":"环境预检通过：gradle 与 android-sdk 就绪，可裸跑构建"}\n'
   exit 0
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --abi)
-      [ $# -ge 2 ] || { echo "FAIL: --abi 需要平台参数"; usage; exit 2; }
-      ABI_SPEC="$2"; shift
-      ;;
     --debug) BUILD_DEBUG=1 ;;
     --release) BUILD_RELEASE=1 ;;
-    --fat) BUILD_FAT=1 ;;
     --install) INSTALL_AFTER=1 ;;
     --skip-test) RUN_ANALYZE=0 ;;
     --fresh) FRESH_DAEMON=1 ;;
@@ -120,34 +71,29 @@ while [ $# -gt 0 ]; do
 done
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
-export PATH="$HOME/flutter/bin:$ANDROID_HOME/platform-tools:$PATH"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_ROOT"
 LOG="build/apk-build.log"
 AAPT="$(ls -1 "$ANDROID_HOME"/build-tools/*/aapt 2>/dev/null | sort | tail -1)"
 
-if [ "$BUILD_FAT" = 1 ]; then
-  BUILD_CMD="flutter build apk --release"
-  ARTIFACTS="build/app/outputs/flutter-apk/app-release.apk"
-  STEP_NAME="release 整包（三架构）"
-elif [ "$BUILD_RELEASE" = 1 ]; then
-  parse_abis
-  BUILD_CMD="flutter build apk --release --split-per-abi --target-platform=$TP_JOINED"
-  STEP_NAME="release 分包（$ABI_LABELS）"
+if [ "$BUILD_RELEASE" = 1 ]; then
+  BUILD_CMD="./gradlew :app:assembleRelease"
+  ARTIFACTS="app/build/outputs/apk/release/app-release.apk"
+  STEP_NAME="release 包"
 else
   # 默认（含显式 --debug）：debug 包
-  BUILD_CMD="flutter build apk --debug"
-  ARTIFACTS="build/app/outputs/flutter-apk/app-debug.apk"
-  STEP_NAME="debug 包（全架构，默认）"
+  BUILD_CMD="./gradlew :app:assembleDebug"
+  ARTIFACTS="app/build/outputs/apk/debug/app-debug.apk"
+  STEP_NAME="debug 包（默认）"
 fi
 
 STEPS=(
   "版本防降级守卫（bump-version --guard，设备已装版本更高时自动抬 build 号）"
-  "flutter pub get"
-  "flutter analyze（0 issue 门槛）"
+  "gradle 测试门槛（:app:testDebugUnitTest + :core:test）"
   "$BUILD_CMD"
-  "产物校验（aapt 版本/ABI + sha256）"
+  "产物校验（aapt 版本 + sha256）"
 )
 [ "$FRESH_DAEMON" = 1 ] && STEPS=("停掉 gradle 守护进程（--fresh）" "${STEPS[@]}")
 [ "$INSTALL_AFTER" = 1 ] && STEPS+=("adb install -r 到已连接手机")
@@ -173,22 +119,16 @@ fi
 i=$((i+1))
 [ "$FRESH_DAEMON" = 1 ] && {
   echo "[$i/$total] 停掉 gradle 守护进程"
-  (cd android && ./gradlew --stop >/dev/null 2>&1 || true)
+  ./gradlew --stop >/dev/null 2>&1 || true
   i=$((i+1))
 }
 
-echo "[$i/$total] flutter pub get"
-flutter pub get || { echo "FAIL: pub get 失败"; fail_remedy "$(tail -5 "$LOG" 2>/dev/null || true)"; exit 1; }
-i=$((i+1))
-
 if [ "$RUN_ANALYZE" = 1 ]; then
-  echo "[$i/$total] flutter analyze（0 issue 门槛）"
-  ANALYZE_OUT="$(flutter analyze 2>&1)" || {
-    echo "$ANALYZE_OUT" | tail -15
-    echo "FAIL: analyze 存在 issue（0 issue 为交付线），先修复再编译"
+  echo "[$i/$total] gradle 测试门槛（:app:testDebugUnitTest + :core:test）"
+  ./gradlew :app:testDebugUnitTest :core:test --console=plain || {
+    echo "FAIL: 测试门槛未过，先修复再编译"
     exit 1
   }
-  echo "$ANALYZE_OUT" | tail -1
   i=$((i+1))
 fi
 
@@ -212,7 +152,7 @@ for ART in $ARTIFACTS; do
     continue
   fi
   SHA="$(sha256sum "$ART" | cut -d' ' -f1)"
-  BADGE="$("$AAPT" dump badging "$ART" 2>/dev/null | grep -E '^package:|native-code' | tr '\n' ' ')"
+  BADGE="$("$AAPT" dump badging "$ART" 2>/dev/null | grep -E '^package:' | tr '\n' ' ')"
   ls -lh "$ART" | awk -v a="$ART" '{print "  " a "  大小: "$5}'
   echo "  sha256: $SHA"
   echo "  $BADGE"
@@ -224,7 +164,7 @@ if [ "$INSTALL_AFTER" = 1 ]; then
     FIRST_ART="$(echo $ARTIFACTS | awk '{print $1}')"
     adb install -r "$FIRST_ART" && echo "已安装到手机: $FIRST_ART"
   else
-    echo "未检测到已连接手机，跳过安装；手动安装: adb install -r${ARTIFACTS%% *}"
+    echo "未检测到已连接手机，跳过安装；手动安装: adb install -r $ARTIFACTS"
   fi
 fi
 

@@ -1,17 +1,19 @@
 ---
 status: active
-updated: 2026-10-26
+updated: 2026-11-10
 ---
 
 # goodTools · UI 设计规范（运行时控制台风格）
 
-> goodTools UI 视觉与交互语言 **SSOT**。基调：工业实用主义 × 现代控制台质感——高密度、低装饰、确定性状态。继承 goodhub 工业控制台范式，并结合本仓 arch-guard 红线（R1–R6）与无头架构落地。
+> goodTools UI 视觉与交互语言 **SSOT**。基调：工业实用主义 × 现代控制台质感——高密度、低装饰、确定性状态。继承 goodhub 工业控制台范式，并结合本仓架构红线（Kotlin 侧 R1–R5/R7，见 coding-standards.md §1.0）与无头架构落地。
 >
-> **本文零外引**：不挂钩外部文档；红线（arch-guard R1–R6）SSOT 在 [`coding-standards.md`](coding-standards.md) §1.0，本文只承载视觉/交互，不重复红线。
+> **本文零外引**：不挂钩外部文档；红线 SSOT 在 [`coding-standards.md`](coding-standards.md) §1.0，本文只承载视觉/交互，不重复红线。
 >
 > **总纲（三拒绝，全程有效）**：① 禁过度拟物；② 禁大面积渐变发光；③ 禁玩具式大圆角。
 >
-> **适用范围**：`lib/ui/` 一切界面（现存与未来新增）。
+> **适用范围**：`app/src/main/kotlin/` 下 Compose 界面一切页面与组件（现存与未来新增）。
+>
+> **实现落点（阶段 3 切换后）**：token 唯一出处 = `AppTheme.kt`（`AppPalette`/`AppType`/`AppDimens`）；共用组件 = `AppComponents.kt`；页面壳 = `AppShell.kt`。UI 适配层 = `core/ports/`（类型化视图模型，UI 禁消费 MCP 文本信封）。本文落点表中出现的 `lib/ui`、`lib/ui_ports` 等历史路径为迁移前参照，一律按上述 Kotlin 落点对应读取；代码落地纪律见 goodTools-ui skill。
 
 ## 1. 色彩 Token（功能状态驱动）
 

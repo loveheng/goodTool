@@ -21,4 +21,5 @@ updated: 2026-11-10
   - goodTemplate 模板抽取与同步（受控快照脚手架定位 + 清单同步协议 + 起底流程）→ [project/good-template.md](project/good-template.md)
   - Flutter→原生迁移执行计划（策略 A 分阶段 SSOT）→ [project/native-migration-plan.md](project/native-migration-plan.md)
   - Flutter→原生迁移评估（修正版：决定性技术真相与策略拍板）→ [project/native-migration-assessment.md](project/native-migration-assessment.md)
+  - App 页面重写评估（UI v2：四根因 + 分页体检 + 四步方案）→ [project/ui-rewrite.md](project/ui-rewrite.md)
   - 超标页面拆分（日历 / 地图页按变化轴拆子目录）→ [project/pagespilt.md](project/pagespilt.md)

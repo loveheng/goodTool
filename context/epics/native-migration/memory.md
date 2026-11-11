@@ -2,14 +2,14 @@
 dev-loop: memory
 format: v1
 epic: native-migration
-total-merged: 0
-last-merge: never
+total-merged: 3
+last-merge: 2026-11-11
 state: planning
 ---
 
 # native-migration
 
-- [挂载] docs/project/native-migration-plan.md（策略 A 执行计划 SSOT）
+- [挂载] docs/project/native-migration-plan.md （策略 A 执行计划 SSOT）
 - [挂载] docs/project/native-migration-assessment.md（评估，修正版）
 
 ## 进度
@@ -33,6 +33,18 @@ state: planning
 - 2026-11-10 **日历子页（P2-5~P2-7）**：`CalendarPort`（42 格月格信息层）+ `CalendarSnapshotPort`（当日事件/标记/warnings）；`calendarFeeds` / `calendarMarkerStore` 提升为同源单点；快照卡含 READ_CALENDAR 未授权跳设置引导。
 - 2026-11-10 **平台源与地图页（P2-6/P2-8）**：`AndroidLocationSensor`（FusedLocation 21.2.0 分档回退）与 `AndroidSystemCalendarPort`（Instances 查询）注入运行时；`amapHttp` 单点人机同源；地图子页（静态图 + LBS 搜索 + 纠偏，零 Native Key 零新依赖）；compass 留 DEGRADE 标记待收敛。
 - 2026-11-10 **阶段 2 收口（P2-9）**：native 门禁全绿（:core 514 + :app 10）；debug APK 33M（0.1.4+38）；Flutter 侧 arch-guard 8 条全过 + analyze 0 issue，flutter test 发现 3 例存量失败（calendar_strip_midstate 慢拖类，疑 pagespilt 拆分回归，已按越界暂停移交处置）；真机走查清单 12 项落 plan.md。
+- 2026-11-10 **阶段 2 结算与走查 #4 全链**：pagespilt 3 例存量失败修复回 635 全绿；HTTP 传输层三连败（com.sun.* Android 无类 / NanoHTTPD 绑全接口 / smart-http AIO 挂起）定版自研 mini HTTP（ServerSocket BIO 仅绑回环，lessons 已记）；P2-10 令牌掩码补点按全文；真机走查 #4 全链过（tools/list 4 域 33 action、401/202/错误模型化、unit_convert 中文别名）；工具面 4 域聚合为代理设计（用户确认）。
+- 2026-11-10 **UI 一次性对齐改写（S2）**：新增 AppTheme/AppComponents/AppShell（暗色 token、7 件共用组件、抽屉三 Tab）+ 12 页面重写对齐 ui-design.md/ui-console.md；修复 badge 机器码直出；:core 契约零改动，524 例全绿。
+- 2026-11-10 **默认配置合规注入与迁移**：高德/和风四默认值经 .env → buildConfigField → GoodToolsRuntime.defaultedKv 回落链（设置显式优先，仓库零明文）；后迁仓库根 .env；GeoFavoritePort + 地图六分段（搜索/路线/收藏/测距/天气/纠偏）。
+- 2026-11-10 **解耦准备与阶段 3 切换（用户拍板全量切换）**：native/version.properties 立 native 唯一版本源 + pre-commit-gate 双布局分派；native/ 提升为仓根，Flutter 面（android/ lib/ pubspec 等）退役，脚本链切 gradle，AGENTS.md 重写为 Kotlin 红线（R1-R5/R7），coding-standards/index/ui-design 文档全量 Kotlin 化；门禁全绿（:core 514 + :app 30）。
+- 2026-11-10 **高德原生 SDK 三件接线**：Lite3dMap 三合一 AAR 离线集成 + Native Key（SHA1+包名，.env AMAP_NATIVE_KEY → manifestPlaceholders）注入生效；AmapMapCanvas 原生地图画布替代静态图、AmapLocationSensor+FallbackLocationSensor 双轨定位、AmapLbsPort 原生优先异常回落 REST；真机复验前 UNCERTAIN。
+- 2026-11-10 **app-debug-bridge 0.2.0 接入 + 走查反馈两轮修复**：debug-only 调试桥（uiTree/screenshot/action，token 经 logcat）；第一轮：汉堡/返回互换、快照卡重试+描述展开、去地点敏感字段；第二轮：bridge 日志行补 `[debug-bridge]` 前缀修桥发现失败、calculator 头部副标题缩短+辅键条右缘渐隐、日历落定月分隔签去重+月条带 396dp 六行完整+根页可滚动；复验截图通过（0.1.4+42）。
+- 2026-11-10 **走查反馈三/四轮**：月档档位控件改「月条带」（消重复月份）；月份块边界跨月周重复修复（周归属多数裁定，全表每天恰一次）。
+- 2026-11-10~11 **UI 还原五批**（对齐旧版 Flutter UI，差异清单 = ui-restore-checklist.md，P0 约 35 条）：①计算器 C1-C8（DraftPort R1/R5、两段式删块、括号配对、错误跳根因行、两行迟滞沉降）②日历 L 批（CalendarSheetPanel 四档吸附、DatePicker 跳转、年档迷你日阵、授权 ON_RESUME 自愈重拉）③地图 G 批（选点状态机四模态 chip、测距打点集、收藏表单还原、纠偏独立化）④天气 W 批（逐城摘要预热、乐观删除+回滚）⑤设置+框架 F 批（☰ 范围收敛、能力页文案对齐、图钉防连点）。遗留逐条登记 checklist（L6 月视图三态需 :core 端口、双指捏合、滚动接力链等）。
+- 2026-11-11 **耗电修复**：`releaseCompass()` 成对释放，罗盘监听离场注销（传感器实测连接清零）；日历条带大屏适配两轮落定 = band 包裹 onGloballyPositioned 实测顶偏移动态填满（弃 236dp 估算），日程面板浮层化（BottomCenter 覆盖语义 + 条带 weight(1f)）。
+- 2026-11-11 **UX 批量走查四类**：不顺手六项（pickMode 激活钮可达、凭证成功才清空、令牌确认弹窗、收藏两段确认、权限 Denied/Missing 分色）、反馈缺失九项 F1-F9（天气搜索 loading、服务启停在途禁用、草稿保存失败提示等）、误解六项 M1-M6（撤销倒计时独立、Host 卡读实际生效值、token 30s 回掩码等）、发现性五项 D1-D5 + 低优先级五项 L1-L5（双通道兜底、snackbar 人话化）。
+- 2026-11-11 **日历极简化两轮**（用户口径：悬浮控件挤占功能面积）：删副标题/档位钮行/常驻提示行；弹出层手势化 + nestedScroll 滚动接力（升降档/关闭）、把手行点按=关闭；后回补 Refresh 图标、near 档吸附 minOf 修正、月分隔签与月块小标互斥。手势兜底豁免留痕见 plan 决策日志。
+- 2026-11-11 **人类视角文案清理**：架构黑话/开发术语→人话（抽屉副标、药丸重复小字、能力页术语等）；遗留观察项：抽屉动画期快速点击丢失（框架 ModalNavigationDrawer 行为，低成本无解）。
 
 ## 断点
-- [断点] 下一步：UI 差距补齐落账：计算器 IME Guard/粘贴裂变（CalcFission 9 例）、日历三档无限滚动/密度点/三级缩放（CalIndexMath 11 例，:core 增 density 端口）、待办 #13 大半收敛（剩弹性槽位/瓦片画布/天气真底栏）；门禁全绿（:app 30 例 + :core 514 全绿）。下一步：真机重连后复验 UI 对齐（重点：新裂变/三档缩放手感、密度点、compass 方位角、日历组合源）、重建 adb forward tcp:8765 tcp:8765，走查 #3/#6~#11，全过后阶段 2 ::done 评估（需用户触发）
+- [断点] 下一步：继续真机走查反馈修复（用户走查进行中，反馈即修）；设备在位复验原生地图/定位/LBS + debug-bridge 自发现；release 签名仍缺；走查全过后 ::done 结算（需用户触发）

@@ -1,0 +1,150 @@
+// goodTools 原生应用（阶段 2）：Compose UI + 直连 :core。
+// AGP 9.x 内置 Kotlin（不另挂 org.jetbrains.kotlin.android）；Compose 由
+// buildFeatures.compose 开启，编译器随内置 Kotlin 自动接入。
+// 包名/applicationId = com.goodhub.goodtools（与生产壳保号，阶段 3 切换）。
+
+import java.io.File
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// 默认凭证从 .env 读取（.gitignore 第 41 行已忽略；模板见 .env.example）。
+// 构建期注入 BuildConfig，仓库源码零明文；未配置为空串 → 保持「缺 Key fail-closed」。
+// -P 属性可临时覆盖（不落盘），优先级高于 .env；模板里的 KEY="value" 引号在此剥离。
+//
+// 阶段 3 解耦：从工程根向上搜索（最多 4 层），使 native/ 仍是子目录与
+// 「native/ 提升为仓根」两种布局都能命中同一个 .env，切换时不会静默丢默认配置。
+fun findEnvFile(start: File): File? {
+    var dir: File? = start
+    for (i in 0 until 4) {
+        if (dir == null) return null
+        val candidate = File(dir, ".env")
+        if (candidate.isFile) return candidate
+        dir = dir.parentFile
+    }
+    return null
+}
+
+val envFile = findEnvFile(rootProject.projectDir)
+if (envFile == null) {
+    logger.lifecycle("[native] 未找到 .env，默认凭证保持未配置（fail-closed）")
+}
+val envValues: Map<String, String> = if (envFile != null) {
+    envFile.readLines().mapNotNull { line ->
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("#") || !trimmed.contains("=")) {
+            return@mapNotNull null
+        }
+        val key = trimmed.substringBefore("=").removePrefix("export ").trim()
+        val value = trimmed.substringAfter("=").trim().removeSurrounding("\"").removeSurrounding("'")
+        key to value
+    }.toMap()
+} else {
+    emptyMap()
+}
+
+// 版本源：native/version.properties（阶段 3 提升为仓根后仍在 rootProject 下，路径不变）。
+val versionProps = Properties().apply {
+    val f = File(rootProject.projectDir, "version.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+val appVersionCode = versionProps.getProperty("versionCode")?.toIntOrNull()
+    ?: error("native/version.properties 缺失或 versionCode 非法")
+val appVersionName = versionProps.getProperty("versionName")?.takeIf { it.isNotBlank() }
+    ?: error("native/version.properties 缺失 versionName")
+
+/** 默认配置读取：-P 属性优先，其次仓库根 .env（均不入库）。 */
+fun envDefault(property: String, envKey: String): String =
+    (project.findProperty(property) as? String) ?: envValues[envKey].orEmpty()
+
+/** BuildConfig 字符串字面量转义（反斜杠与引号）。 */
+fun buildConfigLiteral(value: String): String = value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val amapDefaultKey = envDefault("amapDefaultKey", "AMAP_DEFAULT_KEY")
+val amapNativeKey = envDefault("amapNativeKey", "AMAP_NATIVE_KEY")
+val qweatherDefaultHost = envDefault("qweatherDefaultHost", "QWEATHER_DEFAULT_HOST")
+val qweatherDefaultKey = envDefault("qweatherDefaultKey", "QWEATHER_DEFAULT_KEY")
+val qweatherDefaultProjectId = envDefault("qweatherDefaultProjectId", "QWEATHER_DEFAULT_PROJECT_ID")
+
+android {
+    namespace = "com.goodhub.goodtools"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.goodhub.goodtools"
+        minSdk = 34
+        targetSdk = 36
+        versionCode = appVersionCode
+        versionName = appVersionName
+        manifestPlaceholders["AMAP_NATIVE_KEY"] = amapNativeKey
+        buildConfigField("String", "AMAP_DEFAULT_KEY", "\"${buildConfigLiteral(amapDefaultKey)}\"")
+        buildConfigField("String", "QWEATHER_DEFAULT_HOST", "\"${buildConfigLiteral(qweatherDefaultHost)}\"")
+        buildConfigField("String", "QWEATHER_DEFAULT_KEY", "\"${buildConfigLiteral(qweatherDefaultKey)}\"")
+        buildConfigField(
+            "String",
+            "QWEATHER_DEFAULT_PROJECT_ID",
+            "\"${buildConfigLiteral(qweatherDefaultProjectId)}\"",
+        )
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation(project(":core"))
+
+    // goodhub 本地 Binder 插件 SDK（GoodHubPluginService + IMcpCallback 契约）。
+    // 版本与生产壳 android/app/build.gradle.kts 对齐；本机消费路径见根 build.gradle.kts。
+    implementation("com.zzh.goodhub.mcp:goodhub-mcp-plugin-core:0.6.0")
+
+    // FusedLocationProviderClient（定位平台源）；版本与生产壳 geolocator 的 GMS
+    // 依赖缓存对齐，本机已缓存 21.2.0 及其传递依赖。
+    implementation("com.google.android.gms:play-services-location:21.2.0")
+
+    // 高德原生三合一 AAR 离线件（Lite3dMap 1.2.0 + AMapSearch 9.8.1 + AMapLocation
+    // 11.3.101，官方 Lite 打包）。运行时鉴权仍需 Native Key（manifest meta-data，
+    // 见 .env 的 AMAP_NATIVE_KEY）；缺 Key 时 SDK 初始化失败由调用方 fail-closed。
+    implementation(files("libs/Lite3dMap_1.2.0_AMapSearch_9.8.1_AMapLocation_11.3.101_20260924.aar"))
+
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+    // :app 端口层 JVM 单测（与 :core 共用 JUnit5 BOM，无设备可跑）。
+    testImplementation(platform("org.junit:junit-bom:5.10.2"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // app-debug-bridge（AI 自动化调试桥，debug-only）：loopback HTTP 服务，AI 客户端
+    // 经 adb forward 读 UI 语义树/截图/日志并下发语义动作。release 由库内 BuildConfig
+    // DEBUG 硬拒不暴露。mavenLocal 坐标（源仓 /home/zzh/app/app_debug_bridge，升版
+    // 须在其仓重跑 publishToMavenLocal——Gradle 8.7 + AGP 8.5，与本仓 Gradle 9.3 不兼容）。
+    debugImplementation("com.appdebugbridge:app-debug-bridge:0.2.0")
+}
+
+tasks.withType<Test> {
+    useJUnitPlatform()
+}
