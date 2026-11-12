@@ -28,6 +28,9 @@ class GeoViewModel(
     val routeCity: StateFlow<String> = handle.getStateFlow("routeCity", "")
     val origin: StateFlow<PlaceView?> = handle.getStateFlow<PlaceView?>("origin", null)
     val destination: StateFlow<PlaceView?> = handle.getStateFlow<PlaceView?>("destination", null)
+    // 我的位置（GCJ-02，定位成功后落位；选点是另一套态，不混用）。
+    val myLat: StateFlow<String?> = handle.getStateFlow<String?>("myLat", null)
+    val myLng: StateFlow<String?> = handle.getStateFlow<String?>("myLng", null)
 
     fun setLat(v: String) { handle["lat"] = v }
     fun setLng(v: String) { handle["lng"] = v }
@@ -38,6 +41,7 @@ class GeoViewModel(
     fun setRouteCity(v: String) { handle["routeCity"] = v }
     fun setOrigin(v: PlaceView?) { handle["origin"] = v }
     fun setDestination(v: PlaceView?) { handle["destination"] = v }
+    fun setMyLocation(lat: String, lng: String) { handle["myLat"] = lat; handle["myLng"] = lng }
 
     /** 相机 fit：把一组 GCJ-02 点收进视野中心，按经纬度跨度估算合理缩放。 */
     fun fitToPoints(points: List<GeoPoint>) {

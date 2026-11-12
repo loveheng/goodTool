@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.goodhub.goodtools.AppDimens
@@ -68,7 +69,9 @@ fun RoundIconButton(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(AppDimens.roundButtonSize)
-            .background(AppPalette.surfaceRaised.copy(alpha = 0.85f), CircleShape)
+            // 细阴影抬离底图：深灰圆钮压在同色系瓦片上无层级感（地图浮钮场景）。
+            .shadow(AppDimens.space4, CircleShape)
+            .background(AppPalette.surfaceRaised.copy(alpha = 0.9f), CircleShape)
             .border(AppDimens.borderWidth, AppPalette.hairline, CircleShape),
     ) {
         IconButton(onClick = onClick, modifier = Modifier.size(AppDimens.roundButtonSize)) {

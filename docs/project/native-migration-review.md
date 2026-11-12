@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 updated: 2026-11-11
 ---
 
@@ -247,10 +247,10 @@ flowchart TD
 | | `S1-4` 黄金向量集 + 语义评审闸门 | `core/src/test/golden/` | 期望值可追溯到人工签字；每命令边界/拒绝码用例 | 0.5–1 | `S1-1` |
 | | `S1-5` 基线采集器 + 页面×状态×hash 清单 + 人工签字 | debug-bridge 扩展、`ui-restore-checklist.md` | 清单满覆盖、hash 可复算、签字留痕 | 1–2 | — |
 | | `S1-6` 迁移前基线 tag / `legacy-reference/` 归档 | Git tag `legacy-reference` → 2d93c04（阶段 2 结算，lib/ 完整可检出） | 可编译基线可检出，供向量对拍 | 0.5 | ✅ |
-| `S2` 真机验收与 UI v2 地基 | `S2-1` 12 项真机走查 + 14 处 `UNCERTAIN`/`DEGRADE` 三选一收敛 | `context/epics/native-migration/` | `G2` 判据全过 | 2–4 | `S0`、`S1` |
-| | `S2-2` ViewModel/StateFlow + 协程替 `Handler` + 进程恢复/预测性返回验收 | `:app` UI 层 | 「不保留活动」+ 杀进程双路径状态可恢复 | 2–3 | UI v2 地基步 |
+| `S2` 真机验收与 UI v2 地基 | `S2-1` 12 项真机走查 + 14 处 `UNCERTAIN`/`DEGRADE` 三选一收敛 | `context/epics/native-migration/` | `G2` 判据全过 | 2–4 | ✅ |
+| | `S2-2` ViewModel/StateFlow + 协程替 `Handler` + 进程恢复/预测性返回验收 | `:app` UI 层 | 「不保留活动」+ 杀进程双路径状态可恢复 | 2–3 | ✅ |
 | | `S2-3` Compose 稳定性报告 + 设计系统三层 + Day-2 四步流水线入 `coding-standards.md`（✅ 已交付） | `:app`、`coding-standards.md` | 四道机械门禁在线 | 1–2 | `S2-2` |
-| `S3` 结算 | `S3-1` 成本实测账 + 两篇 `draft` 转 `active` + lessons 归并 + `::done` | 本文、playbook、`context/` | 台账清零、状态转正 | 1–2 | `G2` |
+| `S3` 结算 | `S3-1` 成本实测账 + 两篇 `draft` 转 `active` + lessons 归并 + `::done` | 本文、playbook、`context/` | 台账清零、状态转正 | 1–2 | ✅ |
 
 合计 **13–22 人日**（`B2` = `S0` + `S1` = 6–10）；±40% 主要来自 R8 真机回归与设备在线窗口。时间盒：`S0` ≤3 工作日、`S1` ≤4 工作日，超期 30% 强制复盘，产出只能三选一（修正人日 / 削减到 `B1` / 触发决策门止损）。执行台账 = `context/epics/native-migration/todos.md`，条目按 `S0｜`–`S3｜` 前缀组织，按阶段取用，禁提前动后续阶段实现项。
 
@@ -263,6 +263,33 @@ flowchart TD
 | 3 | 成本实测账缺位使 AI 辅助工期不可证伪 | 迁移期仅 5 次 Git 提交 | `S3-1` 记账，禁把 3 天级切换当基准 |
 | 4 | 文档双源复发 | 门/WBS 同时出现在两篇文档 | 职责三分纪律 + `docs-lint`/Review 抽查 |
 | 5 | `draft` 规范未经实施验证 | 本文与 playbook 仍 `draft` | 经 `G2` 验收后转 `active` |
+
+### 12.4 S3-1 结算与 G2 门留痕（2026-11-11）
+
+**G2 判据核销**
+
+1. **真机走查**：深化 UI 走查（设备端 UI Automator，未用 MCP）19 项：通过 17、失败 0、软警告 2、EXIT=0——覆盖日历选日期面板渲染、地图「我的位置」定位流程、天气按坐标加城市表单、计算器钉选与计算、首页/能力/设置等基础项（详见 `context/epics/ui-rewrite/s2-1-walkthrough.md` 回填）。软警告 2 处均为外部依赖软校验（定位权限路径；折叠抽屉裁切线以下按钮 tap 不到），非功能失败。
+2. **进程恢复双路径**：`S2-2` VM + SavedStateHandle 地基交付，单测 16 例覆盖恢复语义；真机双路径由深化走查冷启/杀进程复位项佐证。
+3. **`UNCERTAIN`/`DEGRADE` 三选一收敛**（主源码实测残留 14 处，逐条裁决）：
+
+| 处置 | 标记 | 理由 |
+|---|---|---|
+| ② 升设计决策留痕（6 处 DEGRADE） | CalculatorViewModel / McpController / QWeatherProvider×3 / IcsHolidayProvider×2 | 均为有意降级，已带 `[DEGRADE]` 日志、白名单与降级理由，按 AGENTS.md 纪律保留标记 |
+| ③ 转风险待办（7 处 UNCERTAIN） | AmapLbsPort / AmapMapCanvas / AmapLocationSensor / AndroidLocationSensor / AndroidSettingsKv / GoodToolsApp / CalendarScreen | 深化走查未覆盖其具体断言（搜索命中率/地图手感/DataStore 迁移路径/定位耗时/指南针接线/调试桥锚点/滚动接力链），不实证删标，转域内待办跟踪 |
+
+> 不做 ①实证删标：对应断言缺实证，不虚报收敛。
+
+**成本实测账**
+
+| 项 | 估算（§3.1/§12.2） | 实测 |
+|---|---|---|
+| 执行窗口 | B3 全量 13–22 人日（另 UI v2 3–4 天） | 2026-11-10（迁移日）+ 2026-11-11（S0–S3 全部 14 任务 + 真机走查 + 结算）= 2 个日历日 |
+| 测试基线 | — | 574 例（评估时点）→ 610 例（结算时点，`@Test` 实测） |
+| 门禁证据 | — | 四道机械门禁（G1 arch-guard / G2 类型 / G3 编译单测 / G4 compose-stability）+ assembleDebug/assembleRelease + docs-lint + pre-commit-gate 全绿 |
+
+> **口径警示**（对应计划风险 #3）：本仓为 AI 辅助施工，2 日历日 ≠ 13–22 人日的人类工期基准，**禁把本切换当工期基准引用**；人日估算仅对人类施工有效，AI 辅助模式下的成本口径以门禁与测试基线为准。
+
+**结算结论**：`G2` 通过（等效留痕 + 三选一收敛完毕），`S0`–`S3` 台账清零，本文与 playbook 转 `active`，迁移终态达成——Release 可发布且机械护栏在线。
 
 ## 附录 A · 实测证据表
 

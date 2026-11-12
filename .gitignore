@@ -56,3 +56,6 @@ context/CURRENT
 # 本机 Android SDK 路径（换机器由本地配置生成）
 local.properties
 .atomcode/
+
+# 临时 SDK 反编译副本（调试期 inspect 用，非源码）
+.tmp-sdk-src/

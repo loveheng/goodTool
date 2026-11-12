@@ -8,9 +8,20 @@ package com.goodhub.goodtools
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +63,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -61,14 +73,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.goodhub.goodtools.ui.primitives.PanelSurface
@@ -91,9 +100,6 @@ private const val TAG = "CalendarScreen"
 
 /** 视图模式：月条带（最细）/ 年条带 / 年份块条带（最粗）。 */
 enum class CalZoomMode { month, year, yearGrid }
-
-/** 「甩出放大」动量阈值（px/s）：投影动量超过即切到更粗层，低于则正常惯性滑行。 */
-private const val ZOOM_FLING_VELOCITY = 3500f
 
 /** 月格密度档位映射：0 日 → 无点；1-2 日 → 1 点；3-4 → 2 点；5+ → 3 点（封顶）。 */
 private fun densityLevelOf(total: Int): Int = when {
@@ -136,6 +142,11 @@ fun CalendarScreen(
     val haptics = LocalHapticFeedback.current
     val screenScope = rememberCoroutineScope()
 
+    // 密度查询回调 remember 固定（2026-11-12）：裸 lambda 每重组新建实例会让条带
+    // 整体失去可跳过性，滚动落定切换 year/month 时全量重组 = 滚动顿挫根因之一。
+    val monthDensities = remember(vm) { { y: Int, m: Int -> vm.densityOfMonth(y, m) } }
+    val yearDensities = remember(vm) { { y: Int -> vm.densityOfYear(y) } }
+
     // 月条带落定侦测：首可见格过半页即落定新月（自由滚动不吸附，对齐 Dart 口径）。
     LaunchedEffect(monthList) {
         snapshotFlow {
@@ -155,6 +166,22 @@ fun CalendarScreen(
         }
     }
 
+    // 选中月份跟随：跨月选日（连续滚动里点远处日格 / 日期选择器跳转）时，
+    // 月条带滚到选中月块——页头标题（selectDate 已写 year/month）、列表与选中格三方一致。
+    LaunchedEffect(selectedDate, mode) {
+        val d = selectedDate ?: return@LaunchedEffect
+        if (mode != CalZoomMode.month || d.length < 7) return@LaunchedEffect
+        val sy = d.substring(0, 4).toIntOrNull() ?: return@LaunchedEffect
+        val sm = d.substring(5, 7).toIntOrNull() ?: return@LaunchedEffect
+        val settled = CalIndexMath.yearMonthOfItem(
+            monthList.firstVisibleItemIndex + CalIndexMath.settleShift(0.0), today,
+        )
+        if (settled != sy to sm) {
+            val target = CalIndexMath.flatMonth(sy, sm) - CalIndexMath.baseFlat(today)
+            monthList.animateScrollToItem(target)
+        }
+    }
+
     // 年条带落定侦测：跨过半年即切换当前年。
     LaunchedEffect(yearList) {
         snapshotFlow {
@@ -167,7 +194,10 @@ fun CalendarScreen(
         }.collect { (index, fraction) ->
             val settled = index + if (fraction > 0.5) 1 else 0
             val y = today.year - CalIndexMath.SPAN_YEARS + settled
-            if (y != year) vm.setYear(y)
+            if (y != year) {
+                vm.setYear(y)
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) // 跨年落定触感（对齐月条带）
+            }
         }
     }
 
@@ -230,6 +260,8 @@ fun CalendarScreen(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
     ) {
+        // 分段标题（苹果日历口径，2026-11-12 手测反馈）：年/月各自 AnimatedContent，
+        // 滚动跨月时年份不动、仅月份数字纵滚——不变的分段不重放动画。
         PageHeader(
             showMenu = !showBack,
             title = when (mode) {
@@ -238,24 +270,46 @@ fun CalendarScreen(
             },
             subtitle = null,
             showBack = showBack,
-            animatedTitle = true,
+            titleContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 「年」「月」字固定在段外（2026-11-12 手测反馈：标题字符不动，仅数字滚）。
+                    AnimatedContent(
+                        targetState = year,
+                        transitionSpec = { calTitleTransitionSpec() },
+                        label = "calTitleYear",
+                    ) { y ->
+                        Text("$y", style = AppType.titleMedium, color = AppPalette.onSurface)
+                    }
+                    Text(" 年 ", style = AppType.titleMedium, color = AppPalette.onSurface)
+                    if (mode == CalZoomMode.month) {
+                        AnimatedContent(
+                            targetState = month,
+                            transitionSpec = { calTitleTransitionSpec() },
+                            label = "calTitleMonth",
+                        ) { m ->
+                            Text("$m", style = AppType.titleMedium, color = AppPalette.onSurface)
+                        }
+                        Text(" 月", style = AppType.titleMedium, color = AppPalette.onSurface)
+                    }
+                }
+            },
             actions = {
                 IconButton(onClick = { vm.setShowDatePicker(true) }) {
                     Icon(Icons.Filled.DateRange, contentDescription = "跳转到指定日期", tint = AppPalette.onSurfaceVariant)
                 }
-                // 视图切换（用户回补）：点按循环 月→年→年份块→月；甩出/缩进手势仍为主通道。
-                IconButton(onClick = {
+                // 视图切换（用户回补）：点按循环 月→年→年份块→月（块→月回环对齐基线口径）；
+                // 甩出/捏合手势仍为主通道。
+                // 文字钮替代图标：Refresh 字形「刷新」语义与「切换视图」功能不符，核心图标集亦无切换字形。
+                TextButton(onClick = {
                     vm.setMode(
                         when (mode) {
                             CalZoomMode.month -> CalZoomMode.year
                             CalZoomMode.year -> CalZoomMode.yearGrid
-                            CalZoomMode.yearGrid -> CalZoomMode.year
+                            CalZoomMode.yearGrid -> CalZoomMode.month
                         },
                     )
                     resetSelection()
-                }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "切换视图", tint = AppPalette.onSurfaceVariant)
-                }
+                }) { Text("视图", color = AppPalette.onSurfaceVariant) }
                 TextButton(onClick = { goToday() }) { Text("今天", color = AppPalette.l1Info) }
             },
         )
@@ -289,21 +343,19 @@ fun CalendarScreen(
                 port = port,
                 today = today,
                 listState = monthList,
-                densities = { y, m -> vm.densityOfMonth(y, m) },
+                densities = monthDensities,
                 selectedDate = selectedDate,
                 onDayClick = { date -> vm.selectDate(date) },
                 onZoomOut = {
                     vm.setMode(CalZoomMode.year)
                     resetSelection()
                 },
-                settledYear = year,
-                settledMonth = month,
             )
             CalZoomMode.year -> YearBand(
                 port = port,
                 today = today,
                 listState = yearList,
-                densities = { y -> vm.densityOfYear(y) },
+                densities = yearDensities,
                 selectedDate = selectedDate,
                 onMonthClick = { y, m ->
                     vm.setYear(y)
@@ -312,12 +364,20 @@ fun CalendarScreen(
                     resetSelection()
                 },
                 onZoomOut = { vm.setMode(CalZoomMode.yearGrid) },
+                onZoomIn = {
+                    vm.setMode(CalZoomMode.month)
+                    resetSelection()
+                },
             )
             CalZoomMode.yearGrid -> YearGridBand(
                 today = today,
                 listState = yearGridList,
                 onYearClick = { y ->
                     vm.setYear(y)
+                    vm.setMode(CalZoomMode.year)
+                    resetSelection()
+                },
+                onZoomIn = {
                     vm.setMode(CalZoomMode.year)
                     resetSelection()
                 },
@@ -396,14 +456,46 @@ private fun WeekdayHeader() {
     }
 }
 
-/** 甩出放大手势连接：纵向动量超阈值即切到更粗层（可见控件为等价通道）。 */
-private fun zoomOutConnection(onZoomOut: () -> Unit): NestedScrollConnection =
-    object : NestedScrollConnection {
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (abs(available.y) > ZOOM_FLING_VELOCITY) onZoomOut()
-            return available
+/**
+ * 双指捏合缩放（基线 _onPinch 口径）：两指间距较手势起点收 ≥25% 触发 zoomOut
+ * （切更粗层），张 ≥25% 触发 zoomIn（切更细层）；每次捏合手势至多触发一次。
+ * 甩出自动升档已按 2026-11-12 用户裁决移除（有捏合+视图钮双通道后冗余）。
+ */
+@Composable
+private fun Modifier.pinchZoom(onZoomOut: () -> Unit, onZoomIn: () -> Unit): Modifier {
+    // 回调经 rememberUpdatedState 注入、pointerInput(Unit) 固定 key：
+    // 回调实例每重组新建时若作 key 会让手势检测器反复重启，打断滚动（顿挫根因之一）。
+    val zoomOutState = rememberUpdatedState(onZoomOut)
+    val zoomInState = rememberUpdatedState(onZoomIn)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var startDist = 0f
+            while (true) {
+                val event = awaitPointerEvent()
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.size < 2) break
+                // 双指捏合期间消费全部指针事件：捏合与条带滚动互斥，
+                // 防并行误触滚动（2026-11-12 手测反馈）；单指滚动不受影响。
+                event.changes.forEach { change -> if (!change.isConsumed) change.consume() }
+                val dist = (pressed[0].position - pressed[1].position).getDistance()
+                if (startDist == 0f) {
+                    startDist = dist
+                } else if (dist > 0f) {
+                    val ratio = dist / startDist
+                    if (ratio <= 0.75f) {
+                        zoomOutState.value()
+                        break
+                    }
+                    if (ratio >= 1.25f) {
+                        zoomInState.value()
+                        break
+                    }
+                }
+            }
         }
     }
+}
 
 /** 月条带：±100 年无限纵滑自由滚动（不吸附月边界），42 格月网格 + 密度点。 */
 @Composable
@@ -415,45 +507,39 @@ private fun MonthBand(
     selectedDate: String?,
     onDayClick: (String) -> Unit,
     onZoomOut: () -> Unit,
-    /** 当前落定月：其分隔签与页头标题重复，不渲染（跨月滚动时其余锚点保留）。 */
-    settledYear: Int,
-    settledMonth: Int,
 ) {
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxSize()
-            .nestedScroll(zoomOutConnection(onZoomOut)),
+            // 月档无更细层，捏合张开为空操作；收合仍可切年档（基线三通道口径）。
+            .pinchZoom(onZoomOut = onZoomOut, onZoomIn = {}),
         userScrollEnabled = true,
     ) {
         items(CalIndexMath.MONTH_ITEM_COUNT) { index ->
             val (y, m) = CalIndexMath.yearMonthOfItem(index, today)
             val cells = remember(y, m) { port.monthGrid(y, m) }
             val dayDensities = densities(y, m)
-            // 分隔签出现时抑制该月块内日格的「N月」小标：头部与小标贴在一起重复显示（用户口径）。
-            val showSeparator = y != settledYear || m != settledMonth
+            // 月份分隔（手测口径 2026-11-12）：每月块恒显「N 年 N 月」签 + 底部 hairline，
+            // 月份之间视觉明确分隔；条带本身无吸附 = 长图式连续滚动，签即滚动锚点。
             Column(modifier = Modifier.fillMaxWidth()) {
-                // 月份分隔签：跨月滚动时的月份锚点（对齐 Dart 月份头）；
-                // 落定月与页头标题同字，去重不渲染。
-                if (showSeparator) {
-                    Text(
-                        "$y 年 $m 月",
-                        style = AppType.micro,
-                        color = AppPalette.textMuted,
-                        modifier = Modifier.padding(horizontal = AppDimens.space8, vertical = AppDimens.space4),
-                    )
-                }
+                Text(
+                    "$y 年 $m 月",
+                    style = AppType.micro,
+                    color = AppPalette.textMuted,
+                    modifier = Modifier.padding(horizontal = AppDimens.space8, vertical = AppDimens.space4),
+                )
                 for (row in 0 until 6) {
-                    // 跨月周归属多数裁定：本月天数 <4 的周由邻居月块渲染一次，
-                    // 否则相邻两块各画一行同内容（月末行与下月首行重叠）。
-                    val rowCells = (0 until 7).map { cells.getOrNull(row * 7 + it) }
-                    val inMonth = rowCells.count { it != null && it.date.startsWith("%04d-%02d-".format(y, m)) }
-                    if (inMonth < 4) continue
+                    // 苹果日历口径（2026-11-12 手测反馈）：每月块完整 6 行网格，
+                    // 邻月补位日期灰显（DayCellView isCurrentMonth alpha 0.4）——
+                    // 月块边界即月界，不再与相邻月块共享/跳过行。高度恒定滚动更稳。
                     Row(Modifier.fillMaxWidth()) {
                         for (col in 0 until 7) {
                             val cell = cells.getOrNull(row * 7 + col)
-                            if (cell != null) {
+                            // 邻月补位格空白（2026-11-12 手测反馈：交界处不放日期）——
+                            // 保留 6 行网格与月界高度，仅本月日期渲染。
+                            if (cell != null && cell.isCurrentMonth) {
                                 val total = dayDensities[cell.date]?.total ?: 0
                                 DayCellView(
                                     cell = cell,
@@ -461,7 +547,7 @@ private fun MonthBand(
                                     isToday = cell.date == today.toString(),
                                     onClick = { onDayClick(cell.date) },
                                     densityLevel = densityLevelOf(total),
-                                    showMonthBadge = !showSeparator,
+                                    showMonthBadge = false,
                                     modifier = Modifier.weight(1f),
                                 )
                             } else {
@@ -470,6 +556,7 @@ private fun MonthBand(
                         }
                     }
                 }
+                AppDivider(modifier = Modifier.padding(top = AppDimens.space4))
             }
         }
     }
@@ -485,13 +572,14 @@ private fun YearBand(
     selectedDate: String?,
     onMonthClick: (Int, Int) -> Unit,
     onZoomOut: () -> Unit,
+    onZoomIn: () -> Unit,
 ) {
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxSize()
-            .nestedScroll(zoomOutConnection(onZoomOut)),
+            .pinchZoom(onZoomOut = onZoomOut, onZoomIn = onZoomIn),
     ) {
         items(CalIndexMath.MONTH_ITEM_COUNT) { index ->
             val y = today.year - CalIndexMath.SPAN_YEARS + index
@@ -534,7 +622,10 @@ private fun YearBand(
                                         if (isCurrent) AppPalette.l1Info else AppPalette.hairline,
                                         RoundedCornerShape(AppDimens.radiusSm),
                                     )
-                                    .clickable { onMonthClick(y, m) },
+                                    .clickable(
+                                        onClickLabel = "进入 $y 年 $m 月",
+                                        role = androidx.compose.ui.semantics.Role.Button,
+                                    ) { onMonthClick(y, m) },
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
@@ -553,7 +644,10 @@ private fun YearBand(
                                                     lineHeight = AppType.yearGridLineHeight,
                                                     textAlign = TextAlign.Center,
                                                     color = when {
-                                                        date == selectedDate || date == today.toString() -> AppPalette.l1Info
+                                                        // 选中（accent 实心感）与今天（info 描边档）分色，
+                                                        // 避免同色 ring 让用户把「今天」误读为选中格。
+                                                        date == selectedDate -> AppPalette.l2Accent
+                                                        date == today.toString() -> AppPalette.l1Info
                                                         date in weekendDates -> AppPalette.textMuted
                                                         cell?.isCurrentMonth == false -> AppPalette.textMuted.copy(alpha = 0.6f)
                                                         else -> AppPalette.onSurface
@@ -579,11 +673,14 @@ private fun YearGridBand(
     today: LocalDate,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onYearClick: (Int) -> Unit,
+    onZoomIn: () -> Unit,
 ) {
     LazyColumn(
         state = listState,
         modifier = Modifier
-            .fillMaxSize(),
+            .fillMaxSize()
+            // 最粗层无甩出放大（基线口径），捏合仅承载张开缩回年档。
+            .pinchZoom(onZoomOut = {}, onZoomIn = onZoomIn),
     ) {
         items(CalIndexMath.YEAR_BLOCK_COUNT) { index ->
             val startYear = CalIndexMath.blockStartYear(index, today)
@@ -612,7 +709,10 @@ private fun YearGridBand(
                                         if (isCurrent) AppPalette.l1Info else AppPalette.hairline,
                                         RoundedCornerShape(AppDimens.radiusSm),
                                     )
-                                    .clickable { onYearClick(y) },
+                                    .clickable(
+                                        onClickLabel = "进入 $y 年",
+                                        role = androidx.compose.ui.semantics.Role.Button,
+                                    ) { onYearClick(y) },
                             ) {
                                 Text(
                                     "$y",
@@ -631,6 +731,21 @@ private fun YearGridBand(
 /** 减速缓动（对齐 ui-design.md「禁 Spring」口径；AppComponents 内同名件为 private，此处复刻）。 */
 private val CalEaseOut = CubicBezierEasing(0f, 0f, 0.2f, 1f)
 
+/**
+ * 分段标题数字过渡（苹果日历口径）：数值递增新值从下滑入、旧值上滑出，递减反向；
+ * 120ms EaseOut 禁 Spring——只动变化的段，未变分段不重放（2026-11-12 手测反馈）。
+ */
+private fun <T : Comparable<T>> AnimatedContentTransitionScope<T>.calTitleTransitionSpec(): ContentTransform {
+    val up = targetState > initialState
+    return if (up) {
+        (slideInVertically { it / 2 } + fadeIn(tween(120, easing = CalEaseOut))) togetherWith
+            (slideOutVertically { -it / 2 } + fadeOut(tween(120, easing = CalEaseOut)))
+    } else {
+        (slideInVertically { -it / 2 } + fadeIn(tween(120, easing = CalEaseOut))) togetherWith
+            (slideOutVertically { it / 2 } + fadeOut(tween(120, easing = CalEaseOut)))
+    }
+}
+
 /** 把手行日期标签：M月D日 周X（对齐旧版 _EventPanel 把手行）。 */
 private fun handleDateLabel(date: String?): String {
     val d = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return ""
@@ -641,10 +756,10 @@ private fun handleDateLabel(date: String?): String {
 /**
  * 当日只读快照面板（对齐旧版 _EventPanel 四档吸附）：peek 200dp / 半屏 0.5 /
  * 近全屏 0.85 / 全屏（视口高−180dp）。把手行 = 抓手 + 日期文字 + 热区 44dp，
- * 点把手 = 直接关闭（旧版拍板口径）；拖拽松手：下甩过速度阈值或拉到 peek 以下
- * 过位移阈值即关闭，否则吸附最近档。展开时由外部「全屏/半屏」钮升降档。
- * UNCERTAIN: [2026-11-10] 滚动接力链（列表顶下拉降档/内容不足上推升档）未实现，
- *   待后续补；关闭为直接收起，无滑出动画（差异清单 L3 部分项）。
+ * 点把手 = 滑出收起（旧版拍板口径 + 基线 _dismiss 滑出补齐）；拖拽松手：下甩过速度
+ * 阈值或拉到 peek 以下过位移阈值即滑出关闭，否则吸附最近档。展开时由外部「全屏/半屏」钮升降档。
+ * UNCERTAIN: [2026-11-10] 滚动接力链（列表顶下拉降档/内容不足上推升档）已实现，
+ *   待真机复验手感（设备到位走查后删标）。
  */
 @Composable
 private fun CalendarSheetPanel(
@@ -668,6 +783,16 @@ private fun CalendarSheetPanel(
     val scope = rememberCoroutineScope()
     val height = remember { Animatable(half.value) } // 单位：dp 数值（Animatable 仅支持 Float）
     var dragBasePx by remember { mutableStateOf<Float?>(null) }
+
+    // 关闭统一滑出口径（对齐基线 _dismiss）：180ms EaseOut 收到 0 再 onClose，
+    // 面板随 visible=false 离开组合；下次展开由 remember 重建 Animatable。
+    fun dismissAnimated() {
+        onFullChange(false)
+        scope.launch {
+            height.animateTo(0f, tween(180, easing = CalEaseOut))
+            onClose()
+        }
+    }
 
     // 点日格展开：半屏起步（旧版 _initPanelHOnce 口径——首屏可读）。
     LaunchedEffect(date) {
@@ -709,12 +834,11 @@ private fun CalendarSheetPanel(
                 source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
             ): androidx.compose.ui.geometry.Offset {
                 val dy = available.y
-                // 内容已到底仍下滑：面板降档跟随；低于 peek 阈值即关闭。
+                // 内容已到底仍下滑：面板降档跟随；低于 peek 阈值即滑出关闭。
                 if (dy > 0) {
                     val next = height.value - dy / density.density
                     if (next <= peek.value - 24f) {
-                        onFullChange(false)
-                        onClose()
+                        dismissAnimated()
                     } else {
                         scope.launch { height.snapTo(next.coerceAtLeast(peek.value)) }
                     }
@@ -736,8 +860,11 @@ private fun CalendarSheetPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(AppDimens.space44)
-                    // 把手行点按 = 关闭（旧版拍板口径恢复）；拖拽仍走三档吸附。
-                    .clickable(onClick = onClose)
+                    // 把手行点按 = 滑出关闭（旧版拍板口径 + 滑出补齐）；拖拽仍走三档吸附。
+                    .clickable(
+                        onClickLabel = "收起日程面板",
+                        role = androidx.compose.ui.semantics.Role.Button,
+                    ) { dismissAnimated() }
                     .draggable(
                         orientation = Orientation.Vertical,
                         state = rememberDraggableState { delta ->
@@ -752,8 +879,7 @@ private fun CalendarSheetPanel(
                             dragBasePx = null
                             val h = height.value
                             if (velocity > 300f || h < peek.value - 48f) {
-                                onFullChange(false)
-                                onClose()
+                                dismissAnimated()
                             } else {
                                 val target = listOf(peek, half, near, fullH)
                                     .minBy { abs(it.value - h) }

@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.semantics.Role
 import com.goodhub.goodtools.core.ports.CalcView
 import com.goodhub.goodtools.core.ports.CalculatorPort
 import kotlinx.coroutines.Dispatchers
@@ -113,7 +114,7 @@ private fun CalcAccessoryBar(onInsert: (String) -> Unit) {
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .width(AppDimens.space16)
+                .width(AppDimens.space24)
                 .height(AppDimens.space36)
                 .background(Brush.horizontalGradient(listOf(Color.Transparent, AppPalette.surface))),
         )
@@ -142,6 +143,9 @@ private fun ResultValueText(
             modifier = Modifier.combinedClickable(
                 onClick = { copyText(numeric ?: text, "结果") },
                 onLongClick = { menuExpanded = true },
+                onClickLabel = "复制数值",
+                onLongClickLabel = "打开操作菜单",
+                role = Role.Button,
             ),
         )
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
@@ -168,7 +172,11 @@ private fun Readout(label: String, value: String, onClick: () -> Unit, modifier:
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .clickable(onClick = onClick)
+            .clickable(
+                onClick = onClick,
+                onClickLabel = "复制$label",
+                role = Role.Button,
+            )
             .padding(vertical = AppDimens.space8),
     ) {
         Text(label, style = AppType.micro, color = AppPalette.textMuted)
@@ -272,11 +280,13 @@ fun CalculatorScreen(
         PageHeader(
             showMenu = !showBack,
             title = "草稿计算台",
-            subtitle = "逐块输入即出结果 · 点结果复制数值",
+            // 短副标题：原「逐块输入即出结果 · 点结果复制数值」被顶部动作钮挤压换行断字。
+            subtitle = "逐块输入即出结果",
             showBack = showBack,
             actions = {
-                IconButton(onClick = { copyText(paperText(), "整张草稿") }) {
-                    Icon(Icons.AutoMirrored.Filled.List, contentDescription = "全纸复制", tint = AppPalette.onSurfaceVariant)
+                // 文字钮替代图标：「复制」与「只读视图」原先同用 List 字形（同形不同义）。
+                TextButton(onClick = { copyText(paperText(), "整张草稿") }) {
+                    Text("复制", style = AppType.compact, color = AppPalette.onSurfaceVariant)
                 }
                 IconButton(onClick = { vm.requestClear() }) {
                     Icon(Icons.Filled.Delete, contentDescription = "清空草稿", tint = AppPalette.onSurfaceVariant)
@@ -290,8 +300,8 @@ fun CalculatorScreen(
                 }
             },
         )
-        Text("1200 * 85% · 10 km to mi · ans + 50（引用上一成功块）", style = AppType.micro, color = AppPalette.textMuted)
-        Text("支持全角符号、百分号后缀与单位换算；多行粘贴按行裂变，>30 行需确认。", style = AppType.micro, color = AppPalette.textMuted)
+        // 两行帮助合并为一行（原占近 1/4 屏头部）。
+        Text("ans + 50 引用上一成功块 · 多行粘贴按行裂变，>30 行需确认", style = AppType.micro, color = AppPalette.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (readerMode) Text("正在只读浏览", style = AppType.micro, color = AppPalette.l1Info)
 
         if (readerMode) {
@@ -380,7 +390,11 @@ fun CalculatorScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .focusRequester(rowFocus)
-                                    .onFocusChanged { if (it.isFocused) vm.setFocused(i) }
+                                    .onFocusChanged {
+                                        if (it.isFocused) vm.setFocused(i)
+                                        // 失焦回行首：长表达式前缀重新可见（原失焦停在尾部，前缀永久不可见）。
+                                        else vm.resetRowScroll(i)
+                                    }
                                     .onPreviewKeyEvent { e: KeyEvent ->
                                         val nk = e.nativeKeyEvent
                                         if (nk.action == android.view.KeyEvent.ACTION_DOWN &&
@@ -407,14 +421,17 @@ fun CalculatorScreen(
                                 },
                             )
                             Spacer(Modifier.width(AppDimens.space8))
+                            // 行内操作收敛：TextButton 的最小尺寸/内边距过重，改轻量文字钮。
                             if (fieldValues[i].text.isNotEmpty()) {
-                                TextButton(onClick = { vm.clearRow(i) }) {
-                                    Text("清空", style = AppType.micro, color = AppPalette.textMuted)
-                                }
+                                Text(
+                                    "清空", style = AppType.compact, color = AppPalette.textMuted,
+                                    modifier = Modifier.clickable { vm.clearRow(i) }.padding(horizontal = AppDimens.space4),
+                                )
                             }
-                            TextButton(onClick = { vm.commitRaw(i, clipboard.getText()?.text ?: return@TextButton) }) {
-                                Text("粘贴", style = AppType.micro, color = AppPalette.textMuted)
-                            }
+                            Text(
+                                "粘贴", style = AppType.compact, color = AppPalette.textMuted,
+                                modifier = Modifier.clickable { vm.commitRaw(i, clipboard.getText()?.text ?: return@clickable) }.padding(horizontal = AppDimens.space4),
+                            )
                             Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.widthIn(min = AppDimens.space72, max = AppDimens.space140)) {
                                 when {
                                     view == null -> Text("·", style = AppType.micro, color = AppPalette.textMuted)

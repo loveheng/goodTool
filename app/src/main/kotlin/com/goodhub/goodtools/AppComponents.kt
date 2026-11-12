@@ -54,6 +54,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -90,6 +93,11 @@ fun PageHeader(
     showMenu: Boolean = true,
     /** 月标题跨半页换字时做克制同向淡入滑移（对齐日历外壳 2026-10-27 打磨口径）。 */
     animatedTitle: Boolean = false,
+    /**
+     * 分段标题槽（苹果日历口径，2026-11-12 手测反馈）：非空时替代整串 title 动画，
+     * 由调用方拆段自绘（如 年/月 分离）——不变的分段不重放动画，只动变化的段。
+     */
+    titleContent: (@Composable RowScope.() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val nav = LocalShellNav.current
@@ -108,7 +116,9 @@ fun PageHeader(
             }
         }
         Column(Modifier.weight(1f)) {
-            if (animatedTitle) {
+            when {
+                titleContent != null -> Row { titleContent() }
+                animatedTitle -> {
                 var prevTitle by remember { mutableStateOf(title) }
                 val slide = remember { Animatable(0f) }
                 LaunchedEffect(title) {
@@ -131,8 +141,8 @@ fun PageHeader(
                         color = AppPalette.onSurface,
                     )
                 }
-            } else {
-                Text(title, style = AppType.titleMedium, color = AppPalette.onSurface)
+            }
+            else -> Text(title, style = AppType.titleMedium, color = AppPalette.onSurface)
             }
             if (subtitle != null) {
                 Text(subtitle, style = AppType.micro, color = AppPalette.textMuted)
@@ -360,7 +370,8 @@ fun BottomSheetPanel(
     expandedHeight: Dp = AppDimens.space380,
     requestedExpanded: Boolean? = null,
     onExpandedChange: ((Boolean) -> Unit)? = null,
-    handleContent: @Composable () -> Unit = { SheetHandle() },
+    // null = 无把手模式（如天气搜索框直贴面板顶，靠字段聚焦升档而非把手拖拽）。
+    handleContent: (@Composable () -> Unit)? = { SheetHandle() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -389,7 +400,7 @@ fun BottomSheetPanel(
             .height(with(density) { currentPx.toDp() }),
     ) {
         Column(Modifier.fillMaxSize()) {
-            Box(
+            if (handleContent != null) Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(AppDimens.space28)
@@ -407,7 +418,14 @@ fun BottomSheetPanel(
                             scope.launch { heightAnim.animateTo(target, tween(180, easing = EaseOut)) }
                         },
                     )
-                    .clickable {
+                    .semantics {
+                        // 读屏感知面板档位：展开/折叠状态描述 + 点按标签（§6 双通道纪律）。
+                        stateDescription = if (expanded) "已展开" else "已折叠"
+                    }
+                    .clickable(
+                        onClickLabel = if (expanded) "收起面板" else "展开面板",
+                        role = androidx.compose.ui.semantics.Role.Button,
+                    ) {
                         val target = if (expanded) 0f else 1f
                         expanded = !expanded
                         onExpandedChange?.invoke(expanded)

@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -19,13 +21,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.goodhub.goodtools.core.mcp.SettingsKeys
 import com.goodhub.goodtools.core.service.UserSettingsSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 写动作注入口：卡片只负责组装命令，后台执行与状态回写由主屏收口。 */
 typealias Write = (() -> SettingsWriteResult) -> Unit
@@ -247,6 +255,108 @@ fun AboutCard(onOpenService: () -> Unit) {
             TextButton(onClick = onOpenService) {
                 Text("服务调试 →", style = AppType.compact, color = AppPalette.l1Info)
             }
+        }
+    }
+}
+
+/**
+ * 日历订阅源（ICS）卡（对齐基线 _FeedRow）：订阅/刷新/退订 + 状态点双通道 +
+ * 按 feedId 隔离在途态。写经 SettingsPort → `calendar_*` 用户命令族（CalendarActors
+ * 已注册，AI 不可触达）；读走 CalendarFeedProvider，不直连 KV。
+ */
+@Composable
+fun IcsFeedsCard(port: SettingsPort) {
+    var feeds by remember { mutableStateOf(port.feedsList()) }
+    var url by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    // 按 feedId（订阅表单用 "subscribe"）隔离的忙碌态：单源操作不锁全卡。
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var errorLine by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun run(block: () -> FeedWriteResult, busyKey: String, clearInputs: Boolean = false) {
+        busyId = busyKey
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { block() }
+            busyId = null
+            if (result.ok) {
+                errorLine = null
+                if (clearInputs) {
+                    url = ""
+                    name = ""
+                }
+            } else {
+                errorLine = listOfNotNull(
+                    result.errorCode ?: "WRITE_FAILED",
+                    result.message,
+                    result.suggestion?.let { "（$it）" },
+                ).joinToString("：")
+            }
+            feeds = port.feedsList()
+        }
+    }
+
+    SectionCard(title = "日历订阅源（ICS）") {
+        Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+            if (feeds.isEmpty()) {
+                Text("尚未订阅任何 ICS 源", style = AppType.compact, color = AppPalette.textMuted)
+            }
+            for (feed in feeds) {
+                val busy = busyId == feed.id
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
+                ) {
+                    StatusDot(if (feed.status == "ok") Readiness.Ready else Readiness.Denied)
+                    Column(Modifier.weight(1f)) {
+                        Text(feed.name, style = AppType.compact, color = AppPalette.onSurface)
+                        Text(
+                            "${feed.url} · 每 ${feed.refreshMin} 分钟 · 上次同步 ${feed.lastSyncTime ?: "从未"}",
+                            style = AppType.micro,
+                            color = AppPalette.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(AppDimens.space14),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+                    TextButton(enabled = busyId == null, onClick = { run({ port.refreshFeed(feed.id) }, feed.id) }) {
+                        Text("刷新", style = AppType.compact, color = AppPalette.l1Info)
+                    }
+                    TextButton(enabled = busyId == null, onClick = { run({ port.unsubscribeFeed(feed.id) }, feed.id) }) {
+                        Text("退订", style = AppType.compact, color = AppPalette.danger)
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("订阅地址（https://… .ics）") },
+                singleLine = true,
+                enabled = busyId == null,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("名称（可选，默认取域名）") },
+                singleLine = true,
+                enabled = busyId == null,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                enabled = busyId == null && url.isNotBlank(),
+                onClick = { run({ port.subscribeFeed(url.trim(), name.trim().ifEmpty { null }) }, "subscribe", clearInputs = true) },
+            ) {
+                Text(if (busyId == "subscribe") "订阅中…" else "订阅")
+            }
+            errorLine?.let { ErrorLine(code = "ICS", message = it) }
         }
     }
 }

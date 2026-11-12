@@ -70,7 +70,8 @@ fun GeoSearchCard(
             ErrorLine(view.errorCode ?: "ERROR", view.message)
         } else {
             if (view.places.isEmpty()) EmptyState("查无此地点")
-            for (place in view.places.take(8)) {
+            // 截断 10 条（对齐基线 >10 条截断口径）。
+            for (place in view.places.take(10)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

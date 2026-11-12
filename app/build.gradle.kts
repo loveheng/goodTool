@@ -202,9 +202,17 @@ dependencies {
     // 经 adb forward 读 UI 语义树/截图/日志并下发语义动作。release 由库内 BuildConfig
     // DEBUG 硬拒不暴露。mavenLocal 坐标（源仓 /home/zzh/app/app_debug_bridge，升版
     // 须在其仓重跑 publishToMavenLocal——Gradle 8.7 + AGP 8.5，与本仓 Gradle 9.3 不兼容）。
-    debugImplementation("com.appdebugbridge:app-debug-bridge:0.2.0")
+    debugImplementation("com.appdebugbridge:app-debug-bridge:0.3.0")
 }
 
 tasks.withType<Test> {
     useJUnitPlatform()
 }
+
+// debugTest：debug 变体单测源集（AGP 不自动建立 per-build-type 单测源集，显式登记）。
+// 只挂 compileDebugUnitTestKotlin——releaseUnitTest 看不到本目录，保持「release 编译
+// 零桥接类引用」的源集隔离（同 src/debug 与 app-debug-bridge debugImplementation 纪律）。
+// 惰性匹配：AGP 9 任务注册晚于配置期，tasks.named 立即解析会 not found。
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>()
+    .matching { it.name == "compileDebugUnitTestKotlin" }
+    .configureEach { source("src/debugTest/kotlin") }

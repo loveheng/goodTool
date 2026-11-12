@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-11-11
+updated: 2026-11-12
 ---
 
 # docs · 结构索引
@@ -27,3 +27,5 @@ updated: 2026-11-11
   - Compose Compiler 稳定性报告（生成命令 / 指标基线 / 稳定性声明口径 / 门禁契约）→ [project/compose-stability.md](project/compose-stability.md)
   - 契约冻结清单（33 action / 错误码 / Binder 帧 / 7 Port / 版本源 + 机械对账断言）→ [project/contract-freeze.md](project/contract-freeze.md)
   - 超标页面拆分（日历 / 地图页按变化轴拆子目录）→ [project/pagespilt.md](project/pagespilt.md)
+  - 页面 UI 规格说明书（基线 = main 分支原先页面：组件/初始化/交互/动画逐页规格，原生重写对账基准）→ [project/ui-spec.md](project/ui-spec.md)
+  - UI 基线 vs 原生对账表（逐页对账 + 触觉基线 + 无障碍语义台账）→ [project/ui-parity.md](project/ui-parity.md)

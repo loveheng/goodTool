@@ -83,7 +83,7 @@ class GoodToolsRuntime(private val context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(defaultedKv)
 
     /** 设置页唯一写面（R1）：组装用户命令交 dispatchUser。 */
-    val settingsPort: SettingsPort by lazy { SettingsPort(gateway, settingsRepository) }
+    val settingsPort: SettingsPort by lazy { SettingsPort(gateway, settingsRepository, calendarFeeds) }
 
     /** 计算器子页类型化读端口：纯内核投影，UI 不消费 MCP 文本信封。 */
     val calculatorPort: CalculatorPort by lazy { CalculatorPort() }

@@ -110,6 +110,7 @@ fun SettingsScreen(
         QweatherHostCard(port, snapshot) { block -> vm.runWrite(block) }
         IdentityCard(port, snapshot) { block -> vm.runWrite(block) }
         PrivacyCard(port, snapshot, onWriteThen = { block, done -> vm.runWrite(block, done) })
+        IcsFeedsCard(port)
         AboutCard(onOpenService)
     }
 }

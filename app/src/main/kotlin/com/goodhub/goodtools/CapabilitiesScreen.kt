@@ -34,7 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 
-private data class DomainEntry(
+internal data class DomainEntry(
     val name: String,
     val summary: String,
     val dependency: String,
@@ -42,12 +42,17 @@ private data class DomainEntry(
     val icon: ImageVector,
 )
 
-private fun domainEntries(): List<DomainEntry> = listOf(
+/** 域详情页卡片清单——域页面的唯一声明处：能力 hub 卡片与调试桥页面白名单（DOMAIN_IDS）
+ *  均从此派生；新增域页面只加一张卡片，桥侧自动注册，无需另行登记。 */
+internal fun domainEntries(): List<DomainEntry> = listOf(
         DomainEntry("计算器", "表达式求值 + 单位换算，结果精确无浮点误差", "无需任何依赖", "calculator", Icons.Filled.Edit),
         DomainEntry("日历", "某日事件与重要标记快照（只读）", "需日历读取权限", "calendar", Icons.Filled.DateRange),
-        DomainEntry("地图", "搜索选点 · 四模态路线 · 测距 · 收藏 · 坐标纠偏", "无需任何依赖", "geo", Icons.Filled.LocationOn),
+        DomainEntry("地图", "搜索选点 · 四模态路线 · 测距 · 收藏 · 坐标纠偏", "需高德 Web Key（设置页配置）", "geo", Icons.Filled.LocationOn),
         DomainEntry("天气", "实时天气 + 逐日预报 + 气象预警", "需和风天气 Key", "weather", Icons.Filled.Info),
     )
+
+/** 域详情页 id 集合（调试桥 PAGE_NAMES 自动派生此源）。 */
+internal val DOMAIN_IDS: Set<String> = domainEntries().map { it.domain }.toSet()
 
 @Composable
 fun CapabilitiesScreen(

@@ -231,6 +231,15 @@ class CalculatorViewModel(
         scheduleSave()
     }
 
+    /** 失焦回行首：只更新显示态 selection（长表达式前缀重新可见），不重算、不存盘。 */
+    fun resetRowScroll(i: Int) {
+        if (i !in _fieldValues.value.indices) return
+        val cur = _fieldValues.value[i]
+        if (cur.selection.start == 0 && cur.selection.end == 0) return
+        val nf = _fieldValues.value.toMutableList().also { it[i] = cur.copy(selection = TextRange.Zero) }
+        _fieldValues.value = nf
+    }
+
     /** 辅键条插入：在光标处插入符号片段并保留光标于片段之后。 */
     fun insertAtCursor(i: Int, snippet: String) {
         if (i !in _fieldValues.value.indices) return

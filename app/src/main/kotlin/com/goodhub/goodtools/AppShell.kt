@@ -87,25 +87,29 @@ fun AppShell(runtime: GoodToolsRuntime) {
     )
 
     CompositionLocalProvider(LocalShellNav provides nav) {
-        // 调试桥导航总线挂载：page 白名单与壳状态一一映射（navigate 只允许跳
-        // DebugRouteRegistry 登记过的页面；总线 handler 随壳组合/销毁挂卸）。
+        // 调试桥导航总线挂载：页面 → 壳效果的映射收敛在 DebugNavBus.shellRouteEffect
+        // （单一事实源，门禁断言全页面有定义；杜绝 when 分支漏写致导航静默无效）。
         DisposableEffect(Unit) {
             DebugNavBus.handler = { page ->
-                when (page) {
-                    "home" -> selectTab(0)
-                    "capabilities" -> selectTab(1)
-                    "settings" -> selectTab(2)
-                    "calculator", "calendar", "geo", "weather" -> {
+                when (val effect = DebugNavBus.shellRouteEffect(page)) {
+                    is ShellRouteEffect.Tab -> selectTab(effect.index)
+                    is ShellRouteEffect.Detail -> {
                         servicePage = false
-                        detail = page
+                        detail = effect.domain
                     }
-                    "service" -> {
+                    is ShellRouteEffect.Service -> {
                         detail = null
                         servicePage = true
                     }
+                    null -> Unit // 未登记页面：与白名单硬边界一致，静默忽略
                 }
             }
             onDispose { DebugNavBus.handler = null }
+        }
+        // 调试桥当前路由上报：推导逻辑收敛在 DebugNavBus.deriveRoute（单一事实源，
+        // 门禁单测同源断言）；SideEffect 随重组执行，同值幂等。
+        androidx.compose.runtime.SideEffect {
+            DebugNavBus.reportRoute(DebugNavBus.deriveRoute(tab, detail, servicePage))
         }
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -188,7 +192,14 @@ fun AppShell(runtime: GoodToolsRuntime) {
                             tab == 1 -> CapabilitiesScreen(
                                 settingsPort = runtime.settingsPort,
                                 pinned = pinned,
-                                onPinned = { pinned = it },
+                                // 钉选持久写：原只改内存单值，退出 app 即丢（走查实证钉选取消失效）；
+                                // 经 SettingsPort → CommandGateway.dispatchUser（R1 唯一写入口），
+                                // 状态以写后快照为准。
+                                onPinned = { domain ->
+                                    val result = runtime.settingsPort.setHomePinnedDomain(domain)
+                                    if (result.ok) pinned = result.snapshot.homePinnedDomain ?: domain
+                                    else scope.launch { snackbar.showSnackbar(result.message ?: "钉选失败") }
+                                },
                                 onOpenDomain = { domain -> detail = domain },
                                 onMessage = onMessage,
                             )

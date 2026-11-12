@@ -37,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import com.goodhub.goodtools.core.calendar.CalendarErr
 import com.goodhub.goodtools.core.ports.CalendarDayCell
 import com.goodhub.goodtools.core.ports.CalendarSnapshotView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.goodhub.goodtools.core.ports.DayFacts
 import com.goodhub.goodtools.core.ports.DayKind
 
@@ -94,7 +97,21 @@ fun DayCellView(
 
     Column(
         modifier = modifier
-            .clickable(onClick = onClick)
+            .semantics {
+                // 读屏摘要：日期 + 休/班/节气 + 今天/选中态 + 密度档（§6 双通道之外的语义通道；
+                // 密度点行纯视觉，读屏通道在此补齐第二通道）。
+                contentDescription = buildList {
+                    add("${cell.date.substring(5, 7).toIntOrNull() ?: 1}月${cell.dayOfMonth}日")
+                    if (badgeText.isNotEmpty()) add(badgeText)
+                    if (isToday) add("今天")
+                    if (selected) add("已选中")
+                    if (densityLevel > 0) add("日程密度 $densityLevel 档")
+                }.joinToString("，")
+            }
+            .clickable(
+                onClickLabel = "查看日程",
+                role = Role.Button,
+            ) { onClick() }
             .padding(vertical = AppDimens.space4),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

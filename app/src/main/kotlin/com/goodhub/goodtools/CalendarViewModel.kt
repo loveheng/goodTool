@@ -63,6 +63,12 @@ class CalendarViewModel(
 
     fun selectDate(date: String) {
         handle["selectedDate"] = date
+        // 页头年月跟随选中格所在月：连续滚动里点跨月日格（如 2027-01-03）时，
+        // 页头不再钉在旧月份，面板日期与标题恢复因果。
+        date.takeIf { it.length >= 7 }?.let { d ->
+            d.substring(0, 4).toIntOrNull()?.let { handle["year"] = it }
+            d.substring(5, 7).toIntOrNull()?.let { handle["month"] = it }
+        }
         handle["panelExpanded"] = true
         loadSnapshot(date)
     }

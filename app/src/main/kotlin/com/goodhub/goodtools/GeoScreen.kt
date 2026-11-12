@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,10 +33,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -57,6 +62,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.goodhub.goodtools.ui.primitives.RoundIconButton
 import com.goodhub.goodtools.core.geo.CoordConvert
@@ -69,11 +75,17 @@ import com.goodhub.goodtools.core.ports.GeoPort
 import com.goodhub.goodtools.core.ports.GeoSearchView
 import com.goodhub.goodtools.core.ports.GeoView
 import com.goodhub.goodtools.core.ports.PlaceView
+import com.goodhub.goodtools.core.ports.PortLatLng
 import com.goodhub.goodtools.core.ports.RouteView
 import com.goodhub.goodtools.core.ports.WeatherCityOptionView
 import com.goodhub.goodtools.core.ports.WeatherPort
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
 
 private const val TAG = "GeoScreen"
 private val PANEL_TABS = listOf(
@@ -114,7 +126,11 @@ fun GeoScreen(
     val routeCity by vm.routeCity.collectAsStateWithLifecycle()
     val origin by vm.origin.collectAsStateWithLifecycle()
     val destination by vm.destination.collectAsStateWithLifecycle()
+    val myLat by vm.myLat.collectAsStateWithLifecycle()
+    val myLng by vm.myLng.collectAsStateWithLifecycle()
     var northResetTick by remember { mutableIntStateOf(0) }  // 指北重置触发计数
+    // 相机 bearing（旋转手势回报）：驱动指北针显隐与转向（对齐基线 _mapRotation 口径）。
+    var mapBearing by remember { mutableFloatStateOf(0f) }
     var compassText by remember { mutableStateOf<String?>(null) }  // 指南针读数（方位 ± 精度）
     var compassAzimuth by remember { mutableFloatStateOf(0f) }     // 指南针方位角（用于指针旋转）
     var convertView by remember { mutableStateOf<GeoView?>(null) }
@@ -128,6 +144,8 @@ fun GeoScreen(
     var cityLookup by remember { mutableStateOf<CitySearchView?>(null) }
     var cityLookupLoading by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }
+    // 定位请求序号：仅用于作废过期的超时看门狗（防旧请求超时覆盖新结果）。
+    var locateTick by remember { mutableStateOf(0) }
     // G1 选点模式体系（对齐旧版 _PickMode）：激活时面板收起让位地图、
     // 胶囊给出「点此取消」常驻退出；measure 打点集独立于路线起终点。
     var pickMode by remember { mutableStateOf<String?>(null) } // origin/destination/measure/weather
@@ -318,7 +336,7 @@ fun GeoScreen(
                 null
             }
             scope.launch {
-                compassText = reading?.let { "%.0f°（±%d°）".format(it.heading, it.accuracy) }
+                compassText = reading?.let { "%.0f°".format(it.heading) }  // 精度（±N°）不再进胶囊：宽度临界必折行
                     ?: "无磁力计读数"
                 compassAzimuth = (reading?.heading ?: 0f).toFloat()
             }
@@ -327,6 +345,16 @@ fun GeoScreen(
 
     fun locateMe() {
         locating = true
+        // 看门狗：sensor 阻塞（无权限/无信号）时「定位中…」永挂——10s 超时给失败终态。
+        // 请求序号防竞态：成功/失败先落位时，过期看门狗不再覆盖结果。
+        val tick = ++locateTick
+        scope.launch {
+            kotlinx.coroutines.delay(10_000)
+            if (locating && tick == locateTick) {
+                locating = false
+                notice = "定位超时（检查位置权限与系统定位开关，可点「我的位置」重试）"; noticeOk = false
+            }
+        }
         Thread {
             val reading = try {
                 locationSensor.current()
@@ -343,7 +371,10 @@ fun GeoScreen(
                     val gcj = CoordConvert.wgs84ToGcj02(GeoPoint(reading.lat, reading.lng))
                     vm.setLat(gcj.lat.toString())
                     vm.setLng(gcj.lng.toString())
-                    notice = "已定位 ${reading.lat}, ${reading.lng}（${reading.coordSystem} → GCJ-02）"; noticeOk = true
+                    // 我的位置独立落位（GCJ-02）：画布蓝点 + 呼吸光圈用，不与选点态混用。
+                    vm.setMyLocation(gcj.lat.toString(), gcj.lng.toString())
+                    // 短格式：坐标系细节（WGS84→GCJ-02）属实现口径，不再灌进状态胶囊。
+                    notice = "已定位 %.4f, %.4f".format(reading.lat, reading.lng); noticeOk = true
                     // 指南针读数随定位一并刷新（磁力计惰性接线，无硬件时显示占位说明）。
                     readCompass()
                 }
@@ -407,11 +438,17 @@ fun GeoScreen(
                 locating -> "定位中…"
                 pickLabel != null -> "$pickLabel（点此取消）"
                 notice != null -> notice ?: ""
-                else -> "地图 · $lat, $lng（缩放 %.1f）".format(zoom)
+                else -> {
+                    // 默认态坐标截 4 位小数（≈11m 精度）：全精度长串挤成两行。
+                    val la = lat.toDoubleOrNull()?.let { "%.4f".format(it) } ?: lat
+                    val ln = lng.toDoubleOrNull()?.let { "%.4f".format(it) } ?: lng
+                    "地图 · $la, $ln（缩放 %.1f）".format(zoom)
+                }
             },
         )
         val compass = compassText
-        if (compass != null && !searching && !locating && pickLabel == null) append(" · 方位 $compass")
+        // 无磁力计硬件时占位文案不进胶囊（信息为空却占一行）。
+        if (compass != null && !compass.startsWith("无") && !searching && !locating && pickLabel == null) append(" · 方位 $compass")
     }
 
     // 进场自动定位：进入地图子页即取位并把相机 fit 到真实位置（首帧用占位中心，
@@ -431,10 +468,14 @@ fun GeoScreen(
         }
     }
 
+    // 根布局 fillMaxSize + 抽屉沉底：原外层 verticalScroll 里放固定高度抽屉，
+    // 内容不足一屏时抽屉下方剩死区（不可点也不归属任何内容）。
+    // imePadding：adjustResize 纯遮盖机型上面板搜索框会被键盘整盖（基线 _buildBottomSheet
+    // 有 viewInsets.bottom 避让；对齐 WeatherScreen 同款组合口径，2026-11-12 走查发现补齐）。
     Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+            .fillMaxSize()
+            .imePadding(),
         verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
     ) {
         PageHeader(title = "地图", subtitle = "高德 REST 静态图 / LBS / 坐标纠偏", showBack = showBack, showMenu = !showBack)
@@ -473,17 +514,25 @@ fun GeoScreen(
                         AppPalette.hairline,
                         RoundedCornerShape(AppDimens.space20),
                     )
-                    .clickable(enabled = pickMode != null) { pickMode = null }
+                    .clickable(
+                        enabled = pickMode != null,
+                        onClickLabel = "退出选点模式",
+                        role = Role.Button,
+                    ) { pickMode = null }
                     .padding(horizontal = AppDimens.space12, vertical = AppDimens.space8),
             ) {
                 Icon(Icons.Filled.LocationOn, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space16))
-                // 指南针指针：随方位角旋转（200ms 缓动，禁 Spring，对齐 ui-design 动效口径）。
-                val needle by animateFloatAsState(compassAzimuth, tween(200))
-                if (compassText != null) {
+                // 指北针：随相机 bearing 旋转（200ms 缓动，禁 Spring，对齐基线 _buildCompass 口径）
+                // ——地图未旋转（|bearing| < 0.5°）时隐藏，旋转态才出现；方位文本仍来自磁力计。
+                val needle by animateFloatAsState(-mapBearing, tween(200))
+                if (abs(mapBearing) >= 0.5f) {
                     Icon(
                         Icons.Filled.KeyboardArrowUp,
-                        contentDescription = null,
-                        tint = AppPalette.l1Info,
+                        contentDescription = "地图已旋转 ${"%.0f".format(mapBearing)}°，可用「指北重置」复位",
+                        tint = when {
+                            notice != null && !noticeOk -> AppPalette.danger
+                            else -> AppPalette.l1Info
+                        },
                         modifier = Modifier.size(AppDimens.space16).graphicsLayer { rotationZ = needle },
                     )
                 }
@@ -491,6 +540,8 @@ fun GeoScreen(
                 Text(
                     statusText,
                     style = AppType.compact,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = when {
                         notice != null && !noticeOk -> AppPalette.danger
                         notice != null && noticeOk -> AppPalette.l1Ok
@@ -503,10 +554,11 @@ fun GeoScreen(
         // 原生地图画布（Lite3dMap AAR，手势缩放/平移/点击选点）+ 右侧浮动控件；
         // lat/lng 须为 GCJ-02（LBS 选点与画布点击天然 GCJ-02，GPS 定位经
         // wgs84ToGcj02 转换后才入状态）。路线折线与收藏标记随状态重绘。
+        // weight(1f)：地图为页面常态内容，填满抽屉上方全部空间（消除固定 260dp 下的留白死区）。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(AppDimens.space260)
+                .weight(1f)
                 .border(AppDimens.borderWidth, AppPalette.hairline, RoundedCornerShape(AppDimens.radiusMd)),
         ) {
             AmapMapCanvas(
@@ -516,6 +568,9 @@ fun GeoScreen(
                 markerTitle = if (lat.toDoubleOrNull() != null) "选点" else null,
                 routePoints = routePoints,
                 markers = favoriteMarkers,
+                myLocation = if (myLat != null && myLng != null) {
+                    PortLatLng(myLat!!.toDouble(), myLng!!.toDouble())
+                } else null,
                 onMapClick = { clickLat, clickLng ->
                     val point = GeoPoint(clickLat, clickLng)
                     when (pickMode) {
@@ -558,8 +613,22 @@ fun GeoScreen(
                     }
                 },
                 onZoomChanged = { vm.setZoom(it) },
+                onBearingChanged = { mapBearing = it },
                 northResetTick = northResetTick,
-                modifier = Modifier.fillMaxWidth().height(AppDimens.space260),
+                modifier = Modifier.fillMaxSize(),
+            )
+            // 暗色适配蒙层：高德 REST 静态图为白底图，纯白块在暗色 UI 上割裂刺眼。
+            // 轻罩 22%：原 35% 压出「脏灰」半明半暗——压亮度但不浑浊，POI 仍可读。
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(AppPalette.surface.copy(alpha = 0.22f)),
+            )
+            // 比例尺（左下，对齐基线 _buildScaleBar）：墨卡托换算取整到 1/2/5×10ⁿ。
+            ScaleBar(
+                mapLat = lat.toDoubleOrNull() ?: 39.9042,
+                zoom = zoom,
+                modifier = Modifier.align(Alignment.BottomStart).padding(AppDimens.space12),
             )
             Column(
                 verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
@@ -574,26 +643,34 @@ fun GeoScreen(
                 RoundIconButton(Icons.Filled.Add, "放大") {
                     vm.setZoom((zoom + 1f).coerceAtMost(18f))
                 }
-                RoundIconButton(Icons.Filled.Info, "缩小") {
+                RoundIconButton(Icons.Filled.KeyboardArrowDown, "缩小") {
                     vm.setZoom((zoom - 1f).coerceAtLeast(3f))
                 }
             }
         }
 
         // 底部分段面板（可拖拽抽屉：折叠/展开两档 snap，180ms easeOut 非 Spring）
+        // 折叠档 260dp：原 190dp 把「搜索地点」表单与主按钮拦腰切断。
         BottomSheetPanel(
             modifier = Modifier.fillMaxWidth(),
-            collapsedHeight = AppDimens.space190,
+            collapsedHeight = AppDimens.space260,
             expandedHeight = AppDimens.space420,
         ) {
-            Row(
+            // FlowRow 两行铺满：原横滑行第 5 个 tab 被折叠抽屉右缘裁切只露半个字。
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 for ((label, key) in PANEL_TABS) {
                     FilterChip(
                         selected = tab == key,
                         onClick = { vm.setTab(key) },
+                        // 选中态 accent：原灰底白字与未选描边灰字对比不足，扫读分不清当前功能。
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AppPalette.l1Info.copy(alpha = 0.22f),
+                            selectedLabelColor = AppPalette.l1Info,
+                        ),
                         label = { Text(label, style = AppType.compact) },
                     )
                 }
@@ -672,6 +749,35 @@ fun GeoScreen(
             }
         }
         Spacer(Modifier.height(AppDimens.space8))
+    }
+}
+
+/**
+ * 比例尺（对齐基线 _buildScaleBar）：墨卡托每像素米数换算 80dp 目标宽，
+ * 距离取整到 1/2/5×10ⁿ 后反算条宽；纯展示（不拦截手势）。
+ */
+private const val SCALE_BAR_TARGET_DP = 80f
+
+@Composable
+private fun ScaleBar(mapLat: Double, zoom: Float, modifier: Modifier = Modifier) {
+    val metersPerPixel = 156543.03392 * cos(Math.toRadians(mapLat)) / 2.0.pow(zoom.toDouble())
+    val target = SCALE_BAR_TARGET_DP * metersPerPixel
+    val exp = floor(log10(target))
+    val f = target / 10.0.pow(exp)
+    val nice = if (f < 1.5) 1.0 else if (f < 3.5) 2.0 else if (f < 7.5) 5.0 else 10.0
+    val meters = nice * 10.0.pow(exp)
+    val label = if (meters < 1000.0) "%.0f m".format(meters) else {
+        val km = meters / 1000.0
+        if (abs(km - km.toLong()) < 0.05) "${km.toLong()} km" else "%.1f km".format(km)
+    }
+    Column(modifier = modifier) {
+        Text(label, style = AppType.micro, color = AppPalette.onSurface)
+        Box(
+            Modifier
+                .width((meters / metersPerPixel).dp)
+                .height(AppDimens.space2)
+                .background(AppPalette.onSurface.copy(alpha = 0.6f)),
+        )
     }
 }
 

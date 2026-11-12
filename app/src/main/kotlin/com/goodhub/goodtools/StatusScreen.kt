@@ -136,7 +136,10 @@ fun McpServiceScreen(
                 color = AppPalette.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { revealToken = !revealToken }
+                    .clickable(
+                        onClickLabel = if (revealToken) "隐藏令牌" else "显示令牌全文",
+                        role = androidx.compose.ui.semantics.Role.Button,
+                    ) { revealToken = !revealToken }
                     .padding(vertical = AppDimens.space8),
             )
             val errorText = status.lastError
