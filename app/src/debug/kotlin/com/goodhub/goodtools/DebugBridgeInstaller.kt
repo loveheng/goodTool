@@ -1,6 +1,7 @@
 // debug 变体：装配 AI 自动化调试桥（设备 loopback HTTP）。
-// 0.3.0 起：能力图（CapabilityRegistry）+ 编排端点（/debug/capabilities、/debug/plan、
-// /debug/runs）。真实实现住 debug sourceSet，主源码零引用桥接类——Release 变体不编译本文件。
+// 0.4.3 起：统一节点源（debugNodeProvider）+ Compose 语义投影（P0-1）+ 语义动作通道
+// （P1-1，actionDriver=COMPOSE_SEMANTICS）。真实实现住 debug sourceSet，主源码零引用桥接类
+// —— Release 变体不编译本文件（release 空实现见 app/src/release）。
 // 页面字面量单一事实源 = DebugNavBus.PAGE_NAMES；门禁单测
 // （debugTest/DebugBridgeGraphGateTest）断言白名单 / 能力图 / 壳推导三者同集。
 package com.goodhub.goodtools
@@ -19,7 +20,11 @@ import com.appdebugbridge.capabilities.CapabilityRegistry
 import com.appdebugbridge.capabilities.EdgeKind
 import com.appdebugbridge.capabilities.NodeScope
 import com.appdebugbridge.capabilities.configure
-import com.appdebugbridge.ui.collectDebugUiTree
+import com.appdebugbridge.compose.ComposeSemanticsCollector
+import com.appdebugbridge.orchestration.RunFixture
+import com.appdebugbridge.orchestration.RunRecord
+import com.appdebugbridge.orchestration.RunStatus
+import com.appdebugbridge.ui.ActionDriver
 
 object DebugBridgeInstaller {
     private const val TAG = "GoodToolsApp"
@@ -83,17 +88,24 @@ object DebugBridgeInstaller {
     /** 失败只留痕、不阻断 App 启动；路由白名单 = 壳真实页面清单。 */
     fun install(app: Application) {
         try {
+            // P0-1：同一棵 Compose 语义树同时喂观测面（debugNodeProvider）与动作面（nodeProvider）。
+            // 0.4.9：采集器已下沉 SDK artifact（C1 挂起项收口），宿主零投影代码
+            val tree: () -> List<com.appdebugbridge.ui.DebugNode> =
+                { ComposeSemanticsCollector.collect(GoodToolsApp.currentActivity?.window?.decorView) }
             val actions = DebugActions(
                 rootProvider = { GoodToolsApp.currentActivity?.window?.decorView },
+                // SDK 内置 navigate 的路由白名单：漏传会让 available=[]、任何 navigate 报
+                // unknown_page（真机实测），CLI 的 navigate <page> 与之依赖同一份白名单。
                 routeRegistry = DebugRouteRegistry(routes),
+                nodeProvider = tree,
+                actionDriver = ActionDriver.COMPOSE_SEMANTICS,
             )
             val bridge = DebugBridge(
-                uiTreeProvider = {
-                    collectDebugUiTree(GoodToolsApp.currentActivity?.window?.decorView)
-                },
+                debugNodeProvider = tree,
+                nodeSource = "compose",
+                actionDriver = ActionDriver.COMPOSE_SEMANTICS,
                 actionHandler = { actionId, args ->
-                    // app_navigate 是宿主自定义动作（ActionRegistry 只管 freeze 校验，
-                    // 执行分派仍走本 handler），须在此并入；其余动作交 DebugActions。
+                    // app_navigate 由 capabilityRegistry 优先分派；其余动作交 DebugActions 内置总线。
                     if (actionId == "app_navigate") navigateAction(args) else actions.execute(actionId, args)
                 },
                 screenshotProvider = {
@@ -102,6 +114,15 @@ object DebugBridgeInstaller {
                 capabilityRegistry = buildCapabilityRegistry(),
                 currentNodeProvider = { DebugNavBus.currentRoute },
                 stateRevisionProvider = { DebugNavBus.stateRevision },
+                // 测试夹具接缝（0.4.9）：run 前重置回首页，保证场景确定性起点；失败即 run 判 FAILED
+                runFixture = object : RunFixture {
+                    override fun beforeRun(record: RunRecord): String? {
+                        Handler(Looper.getMainLooper()).post { DebugNavBus.navigate("home") }
+                        return null
+                    }
+
+                    override fun afterRun(record: RunRecord, status: RunStatus): String? = null
+                },
             )
             bridge.start()
             // token 仅经 logcat 输出（AI 客户端抓取入口），不落盘不进包。

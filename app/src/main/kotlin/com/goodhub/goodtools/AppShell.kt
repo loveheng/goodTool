@@ -23,6 +23,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -30,6 +31,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,9 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 private const val DEFAULT_PINNED_DOMAIN = "calendar"
@@ -64,26 +68,33 @@ fun AppShell(runtime: GoodToolsRuntime) {
         scope.launch { drawerState.close() }
     }
 
+    /** 当前路由上报：推导逻辑收敛在 DebugNavBus.deriveRoute（单一事实源，门禁单测同源断言）；
+     *  变化才递增 revision，同值幂等。在导航状态变更点显式调用，不依赖重组时机。 */
+    fun syncRoute() {
+        DebugNavBus.reportRoute(DebugNavBus.deriveRoute(tab, detail, servicePage))
+    }
+
     fun selectTab(index: Int) {
         tab = index
         detail = null
         servicePage = false
+        syncRoute()
         closeDrawer()
     }
 
     BackHandler(enabled = detail != null || servicePage || drawerState.isOpen) {
         when {
             drawerState.isOpen -> closeDrawer()
-            servicePage -> servicePage = false
-            detail != null -> detail = null
+            servicePage -> { servicePage = false; syncRoute() }
+            detail != null -> { detail = null; syncRoute() }
         }
     }
 
     val nav = ShellNavActions(
         openDrawer = { scope.launch { drawerState.open() } },
         openSettings = { selectTab(2) },
-        openDomain = { domain -> detail = domain },
-        back = { detail = null },
+        openDomain = { domain -> detail = domain; syncRoute() },
+        back = { detail = null; syncRoute() },
     )
 
     CompositionLocalProvider(LocalShellNav provides nav) {
@@ -103,13 +114,15 @@ fun AppShell(runtime: GoodToolsRuntime) {
                     }
                     null -> Unit // 未登记页面：与白名单硬边界一致，静默忽略
                 }
+                syncRoute()
             }
             onDispose { DebugNavBus.handler = null }
         }
-        // 调试桥当前路由上报：推导逻辑收敛在 DebugNavBus.deriveRoute（单一事实源，
-        // 门禁单测同源断言）；SideEffect 随重组执行，同值幂等。
-        androidx.compose.runtime.SideEffect {
-            DebugNavBus.reportRoute(DebugNavBus.deriveRoute(tab, detail, servicePage))
+        // 调试桥当前路由上报：推导逻辑收敛在 DebugNavBus.deriveRoute（单一事实源，门禁单测同源断言）。
+        // snapshotFlow 观察 tab/detail/servicePage 变化并上报，不依赖重组时机；变化才递增 revision，同值幂等。
+        LaunchedEffect(Unit) {
+            snapshotFlow { DebugNavBus.deriveRoute(tab, detail, servicePage) }
+                .collect { DebugNavBus.reportRoute(it) }
         }
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -121,26 +134,33 @@ fun AppShell(runtime: GoodToolsRuntime) {
                     ) {
                         Text("工具", style = AppType.titleMedium, color = AppPalette.onSurface)
                         // 原副标「无头内核 · 人机同源」为架构内部口径，对使用者无意义，删。
+                        // testTag：调试桥 AI 自动化测试锚点（stableId 优先消费），随语义树自动透出
                         NavigationDrawerItem(
                             label = { Text("首页", style = AppType.listItem) },
                             selected = tab == 0 && detail == null && !servicePage,
                             onClick = { selectTab(0) },
                             icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                            modifier = Modifier
+                                .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                .testTag("tab_home"),
                         )
                         NavigationDrawerItem(
                             label = { Text("能力", style = AppType.listItem) },
                             selected = tab == 1 && detail == null && !servicePage,
                             onClick = { selectTab(1) },
                             icon = { Icon(Icons.Filled.Build, contentDescription = null) },
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                            modifier = Modifier
+                                .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                .testTag("tab_capabilities"),
                         )
                         NavigationDrawerItem(
                             label = { Text("设置", style = AppType.listItem) },
                             selected = tab == 2 && detail == null && !servicePage,
                             onClick = { selectTab(2) },
                             icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                            modifier = Modifier
+                                .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                .testTag("tab_settings"),
                         )
                     }
                 }

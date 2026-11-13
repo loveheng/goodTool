@@ -202,7 +202,23 @@ dependencies {
     // 经 adb forward 读 UI 语义树/截图/日志并下发语义动作。release 由库内 BuildConfig
     // DEBUG 硬拒不暴露。mavenLocal 坐标（源仓 /home/zzh/app/app_debug_bridge，升版
     // 须在其仓重跑 publishToMavenLocal——Gradle 8.7 + AGP 8.5，与本仓 Gradle 9.3 不兼容）。
-    debugImplementation("com.appdebugbridge:app-debug-bridge:0.3.0")
+    // 0.4.5：A 清单四项缺口（动作契约端点 / plan 回显补 inputBindings / 断言失败结构化
+    // actual+candidates / retry 幂等安全校验）。
+    // 0.4.6：C2 纯语义手势通道（DebugNodeAction 默认方法，宿主旧投影零改动可编译）+
+    // /debug/actions?contractVersion 协商 + PlanStep.maxAttempts / StepTrace.attempts
+    //（仅幂等步，提交期与执行器双层校验）。SDK Q7 硬裁决：P0 三连（意图规划/断言判定/
+    // scenario+报告）归外部 Runner/CLI/CI 自建；C1 独立 Compose artifact、主线程 IdleHandler
+    // 为挂起项；编译期零引用护栏归属宿主 app 仓。宿主侧验证见 DebugBridgeGapCoverageTest。
+    // 0.4.7：P1 三缺口补齐——stableId 稳定节点标识（testTag→key→语义路径哈希，ui-tree 透出）、
+    // RunFixture 夹具接缝（beforeRun 失败即 FAILED / afterRun 失败仅记 lifecycleErrors）、
+    // 录制回放（GET /debug/runs/{id}/script 导出成功步骤，steps POST 回 /debug/runs 重放）。
+    // 0.4.9：四项缺口收口——视觉回归 /debug/visual/baseline|list|diff（会话内存态）、
+    // P2-1 降级语义收紧（settleStrictOnMissingNode opt-in，拒降级判 settle_degraded_refused）、
+    // 自愈锚点（PlanStep.selfHeal opt-in，失败按候选锚点换锚重派 ≤3 次）、
+    // Compose 采集器下沉 artifact（C1 挂起项收口，宿主投影层删除，改用 ComposeSemanticsCollector）。
+    debugImplementation("com.appdebugbridge:app-debug-bridge:0.4.9")
+    // Compose 采集器下沉（debug-only，api(:library) 自动带上本体依赖）
+    debugImplementation("com.appdebugbridge:app-debug-bridge-compose:0.4.9")
 }
 
 tasks.withType<Test> {

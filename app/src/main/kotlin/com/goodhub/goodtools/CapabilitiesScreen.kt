@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 
 internal data class DomainEntry(
     val name: String,
@@ -94,7 +95,10 @@ fun CapabilitiesScreen(
             val isPinned = pinned == entry.domain
             SectionCard(
                 title = entry.name,
-                modifier = Modifier.clickable { onOpenDomain(entry.domain) },
+                // testTag：调试桥 AI 自动化测试锚点（tag 与路由白名单 domain id 同源）
+                modifier = Modifier
+                    .clickable { onOpenDomain(entry.domain) }
+                    .testTag("domain_${entry.domain}"),
                 trailing = {
                     // 图钉 48dp 热区与整卡点击区相邻：chevron 先行弱化（无热区语义），
                     // 再留 8dp 间距隔离图钉，防止点「进入」误触换钉。
