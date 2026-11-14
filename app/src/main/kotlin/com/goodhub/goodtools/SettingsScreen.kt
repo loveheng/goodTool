@@ -105,9 +105,12 @@ fun SettingsScreen(
             }
         }
 
-        AmapCard(port, snapshot, onWriteThen = { block, done -> vm.runWrite(block, done) })
-        QweatherKeyCard(port, snapshot, onWriteThen = { block, done -> vm.runWrite(block, done) })
-        QweatherHostCard(port, snapshot) { block -> vm.runWrite(block) }
+        ServiceCredentialsCard(
+            port,
+            snapshot,
+            onWriteThen = { block, done -> vm.runWrite(block, done) },
+            onWrite = { block -> vm.runWrite(block) },
+        )
         IdentityCard(port, snapshot) { block -> vm.runWrite(block) }
         PrivacyCard(port, snapshot, onWriteThen = { block, done -> vm.runWrite(block, done) })
         IcsFeedsCard(port)

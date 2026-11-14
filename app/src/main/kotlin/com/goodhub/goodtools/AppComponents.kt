@@ -68,9 +68,9 @@ import com.goodhub.goodtools.ui.primitives.PanelSurface
 import com.goodhub.goodtools.ui.primitives.SheetHandle
 import kotlinx.coroutines.launch
 
-/** 外壳导航能力（等价 Flutter 的 ShellNav InheritedWidget）。 */
+/** 外壳导航能力（等价 Flutter 的 ShellNav InheritedWidget）。
+ *  2026-11-14 经典化：抽屉退役，Tab 切换收归底部 NavigationBar，本类只剩跨页跳转与返回。 */
 data class ShellNavActions(
-    val openDrawer: () -> Unit,
     val openSettings: () -> Unit,
     val openDomain: (String) -> Unit,
     val back: () -> Unit,
@@ -82,14 +82,15 @@ val LocalShellNav = staticCompositionLocalOf<ShellNavActions> {
 
 enum class Readiness { Ready, Missing, Denied }
 
-/** 页头：☰ 抽屉入口 + （子页）返回 + 标题 + 副标题 + 右侧动作。 */
+/** 页头：（子页）返回 + 标题 + 副标题 + 右侧动作。
+ *  ☰ 抽屉入口已随底 Tab 导航退役（2026-11-14 经典化裁决）；showMenu 参数保留兼容旧调用点，不再渲染。 */
 @Composable
 fun PageHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     showBack: Boolean = false,
-    /** 子页面旧版无 ☰（仅返回）；Tab 页才渲染抽屉入口。 */
+    /** 已废弃：底 Tab 导航后无抽屉入口，保留参数仅为旧调用点兼容。 */
     showMenu: Boolean = true,
     /** 月标题跨半页换字时做克制同向淡入滑移（对齐日历外壳 2026-10-27 打磨口径）。 */
     animatedTitle: Boolean = false,
@@ -105,11 +106,6 @@ fun PageHeader(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth().heightIn(min = AppDimens.minTouchTarget),
     ) {
-        if (showMenu) {
-            IconButton(onClick = nav.openDrawer) {
-                Icon(Icons.Filled.Menu, contentDescription = "导航", tint = AppPalette.onSurfaceVariant)
-            }
-        }
         if (showBack) {
             IconButton(onClick = nav.back) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = AppPalette.onSurfaceVariant)
@@ -255,7 +251,7 @@ fun GuidanceCard(
             .fillMaxWidth()
             .background(tint.copy(alpha = 0.12f), RoundedCornerShape(AppDimens.radiusMd))
             .border(AppDimens.borderWidth, tint, RoundedCornerShape(AppDimens.radiusMd))
-            .padding(AppDimens.space12),
+            .padding(AppDimens.space16),
         verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
     ) {
         Text(message, style = AppType.compact, color = tint)

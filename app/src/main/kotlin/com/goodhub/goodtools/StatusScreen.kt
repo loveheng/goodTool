@@ -147,6 +147,8 @@ fun McpServiceScreen(
                 ErrorLine(code = "MCP", message = errorText)
                 Spacer(Modifier.height(AppDimens.space8))
             }
+            // 卡内分段：状态区（遥测/端点/令牌）与操作区（按钮/反馈）之间 hairline 分隔。
+            AppDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
                 // 启停在途禁用 + 结果反馈：enable/disable 同步执行落后台线程，
                 // 完成后切主线程刷新 revision（触发快照重读）并告知结果。
@@ -173,10 +175,10 @@ fun McpServiceScreen(
                     Text("重生成令牌")
                 }
             }
-            // 重生成结果提示：旧令牌立即失效，桌面 Agent 须同步更新，须明确告知。
+            // 结果反馈统一走 FeedbackBanner（成功 L1 / 失败 danger，页内反馈单一语言）——
+            // 旧实现恒用 l2Warn 警示色，「服务已启动」这类成功事件被误标为警示。
             regenNotice?.let {
-                Text(it, style = AppType.compact, color = AppPalette.l2Warn)
-                Spacer(Modifier.height(AppDimens.space8))
+                FeedbackBanner(it, ok = !it.startsWith("启动失败"))
             }
         }
 
@@ -190,16 +192,10 @@ fun McpServiceScreen(
                 style = AppType.micro,
                 color = AppPalette.textMuted,
             )
-        }
-
-        SectionCard(title = "生产通道") {
+            // 生产通道并卡：2 行低密度说明独占一卡过碎，降级为直连步骤卡尾附注。
+            AppDivider(modifier = Modifier.padding(vertical = AppDimens.space4))
             Text(
-                "Binder 直连 :core（随宿主调起，依赖同签名宿主）",
-                style = AppType.compact,
-                color = AppPalette.onSurfaceVariant,
-            )
-            Text(
-                "工具面与调试通道共用同一份装配",
+                "生产通道：Binder 直连 :core（随宿主调起，依赖同签名宿主），工具面与调试通道共用同一份装配。",
                 style = AppType.micro,
                 color = AppPalette.textMuted,
             )
@@ -209,7 +205,9 @@ fun McpServiceScreen(
             if (events.isEmpty()) {
                 EmptyState("暂无调用记录", "工具被调用后在此按时间倒序显示")
             } else {
-                for (event in events.take(8)) {
+                events.take(8).forEachIndexed { eventIdx, event ->
+                    // 行间 hairline：调用记录是多行数据列表，线比空隙更可扫读。
+                    if (eventIdx > 0) AppDivider()
                     val time = timeFormat.format(Date(event.ts))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),

@@ -80,7 +80,6 @@ fun WeatherScreen(
     var query by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeOk by remember { mutableStateOf(true) }
-    var deleted by remember { mutableStateOf<WeatherCity?>(null) }
     var loading by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     // 抽屉受控升档状态提前声明：runSearch 完成回调需要引用（结果/引导渲染在
@@ -195,34 +194,18 @@ fun WeatherScreen(
     }
 
     fun deleteCity(city: WeatherCity) {
-        deleted = city
         if (expandedId == city.id) expandedId = null
         removing.add(city.id)
-        // 乐观移除（对齐旧版 Dismissible）：滑过阈值立即删，失败经写结果回滚列表；
-        // 撤销 = 重加城市（「撤销删除」按钮保留）。
+        // 乐观移除（对齐旧版 Dismissible）：滑过阈值立即删，失败经写结果回滚列表。
+        // 2026-11-14 裁决：撤销横幅退役，删除确认由壳的两段手势（露钮+点删）承担。
         scope.launch {
             delay(180)
             removing.remove(city.id)
-            if (deleted == null) return@launch
-            // announce=false：删除反馈由撤销横幅承担，避免双横幅重复。
-            writeCity(announce = false) { cityPort.delete(city.id) }
+            writeCity(successText = "已删除「${city.name}」") { cityPort.delete(city.id) }
         }
     }
 
     val currentNotice = notice
-    // 撤销删除倒计时：入口独立于 notice 展示（写操作提示会覆盖撤销入口），
-    // 5 秒未撤销即放弃，倒计时归零自动收口。
-    var undoSeconds by remember { mutableStateOf(0) }
-    LaunchedEffect(deleted) {
-        if (deleted != null) {
-            undoSeconds = 5
-            while (undoSeconds > 0 && deleted != null) {
-                delay(1000)
-                undoSeconds--
-            }
-            if (undoSeconds <= 0) deleted = null
-        }
-    }
     val currentView = view
     val missingConfig = currentView?.errorCode?.let {
         it.contains("KEY_MISSING") || it.contains("HOST")
@@ -256,23 +239,8 @@ fun WeatherScreen(
             },
         )
         // 搜索条固定页头下方：原在滚动列末尾，城市多时被推到列表底、添加城市要滚到底找入口。
-        // 写操作反馈横幅（页面层）：常显，不随抽屉升降被裁。
-        if (currentNotice != null) {
-            FeedbackBanner(currentNotice, noticeOk)
-        }
-        val removed = deleted
-        if (removed != null) {
-            FeedbackBanner(
-                "已删除「${removed.name}」（${undoSeconds}s 内可撤销）",
-                ok = true,
-            )
-            TextButton(onClick = {
-                writeCity {
-                    cityPort.add(removed.name, removed.lat, removed.lng, removed.locationId)
-                }
-                deleted = null
-            }) { Text("撤销删除") }
-        }
+        // 反馈横幅单一来源（2026-11-14 裁决：撤销横幅退役，删除确认由壳的两段手势承担）。
+        currentNotice?.let { FeedbackBanner(currentNotice, noticeOk) }
         if (!sheetExpanded) {
         // 常态内容区：城市列表（可滚动）——底部搜索框仅折叠态显示。
         Column(
@@ -282,26 +250,7 @@ fun WeatherScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(AppDimens.space12),
         ) {
-            // 预报天数选择：切换档位时已展开城市立即按新天数重取；无城市时无意义，随空态收敛隐藏。
-            if (cities.isNotEmpty()) Row(
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (option in listOf(1, 3, 7)) {
-                    FilterChip(
-                        selected = days == option,
-                        onClick = {
-                            days = option
-                            val expandedCity = expandedId?.let { id -> cities.find { it.id == id } }
-                            if (expandedCity != null) {
-                                view = null
-                                loadWeather(expandedCity, option)
-                            }
-                        },
-                        label = { Text("预报 $option 天", style = AppType.compact) },
-                    )
-                }
-            }
+            // 预报档位已改卡内 segmented（随展开卡重取），列表首屏不再被档位行挤压。
             if (cities.isEmpty()) {
                 // 空态收敛：居中图标 + 主文案块（原两团文字在 60% 空白里漂浮）。
                 Column(
@@ -342,6 +291,14 @@ fun WeatherScreen(
                         loading = loading && expandedId == city.id,
                         summary = summaries[city.id],
                         summaryFailed = summaryFailed.contains(city.id),
+                        days = days,
+                        onDaysChange = { option ->
+                            days = option
+                            if (expandedId == city.id) {
+                                view = null
+                                loadWeather(city, option)
+                            }
+                        },
                         onToggle = {
                             if (expandedId == city.id) {
                                 expandedId = null
@@ -361,16 +318,6 @@ fun WeatherScreen(
                     detail = currentView.message ?: "请检查 API Key 与账号专属 Host",
                     actionLabel = "去设置",
                     onAction = nav.openSettings,
-                )
-            }
-            // 有城市才提示手势（空态下无卡片可滑，提示无操作对象）。
-            if (cities.isNotEmpty()) {
-                Text(
-                    "左滑删除 · 点卡片展开/收起详情",
-                    style = AppType.micro,
-                    color = AppPalette.textMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

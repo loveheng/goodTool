@@ -31,7 +31,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -39,6 +44,13 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -57,6 +69,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,16 +82,15 @@ import com.goodhub.goodtools.ui.primitives.RoundIconButton
 import com.goodhub.goodtools.core.geo.CoordConvert
 import com.goodhub.goodtools.core.geo.GeoPoint
 import com.goodhub.goodtools.core.mcp.LocationSensorProvider
-import com.goodhub.goodtools.core.ports.CitySearchView
+import com.goodhub.goodtools.core.ports.GeoSearchView
 import com.goodhub.goodtools.core.ports.GeoLbsPort
 import com.goodhub.goodtools.core.ports.GeoMapPort
 import com.goodhub.goodtools.core.ports.GeoPort
-import com.goodhub.goodtools.core.ports.GeoSearchView
 import com.goodhub.goodtools.core.ports.GeoView
 import com.goodhub.goodtools.core.ports.PlaceView
 import com.goodhub.goodtools.core.ports.PortLatLng
 import com.goodhub.goodtools.core.ports.RouteView
-import com.goodhub.goodtools.core.ports.WeatherCityOptionView
+import com.goodhub.goodtools.core.ports.FavoritePlaceView
 import com.goodhub.goodtools.core.ports.WeatherPort
 import java.net.HttpURLConnection
 import java.net.URL
@@ -88,13 +101,11 @@ import kotlin.math.log10
 import kotlin.math.pow
 
 private const val TAG = "GeoScreen"
-private val PANEL_TABS = listOf(
-    "搜索" to "search",
-    "路线" to "route",
-    "收藏" to "favorite",
-    "测距" to "measure",
-    "天气" to "weather",
-    "纠偏" to "convert",
+/** 次级入口行（安静纸面 spec §5）：五功能 icon+小字——入口不砍，权重让位搜索。 */
+private val SECONDARY_ENTRIES = listOf(
+    Triple("路线", "route", Icons.Filled.Explore),
+    Triple("收藏", "favorite", Icons.Filled.Star),
+    Triple("测距", "measure", Icons.Filled.Straighten),
 )
 
 @Composable
@@ -113,7 +124,9 @@ fun GeoScreen(
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val nav = LocalShellNav.current
-    var query by remember { mutableStateOf("") }
+    // 搜索词用 TextFieldValue：聚焦时全选旧词（点进去直接打字=替换，天然消掉追加问题）。
+    // 搜索词用 TextFieldValue：聚焦时全选旧词（点进去直接打字=替换，天然消掉追加问题）。
+    var query by remember { mutableStateOf(TextFieldValue("")) }
     var searchView by remember { mutableStateOf<GeoSearchView?>(null) }
     var searching by remember { mutableStateOf(false) }
     // S2-2：相机/导航/路线态收敛至 ViewModel（进程恢复由 SavedStateHandle 承担）。
@@ -133,7 +146,6 @@ fun GeoScreen(
     var mapBearing by remember { mutableFloatStateOf(0f) }
     var compassText by remember { mutableStateOf<String?>(null) }  // 指南针读数（方位 ± 精度）
     var compassAzimuth by remember { mutableFloatStateOf(0f) }     // 指南针方位角（用于指针旋转）
-    var convertView by remember { mutableStateOf<GeoView?>(null) }
     var routeView by remember { mutableStateOf<RouteView?>(null) }
     var routeLoading by remember { mutableStateOf(false) }
     var measureView by remember { mutableStateOf<GeoView?>(null) }
@@ -141,8 +153,6 @@ fun GeoScreen(
     var noticeOk by remember { mutableStateOf(true) }
     var favorites by remember { mutableStateOf(favoritePort.list()) }
     var favoriteNotice by remember { mutableStateOf<String?>(null) }
-    var cityLookup by remember { mutableStateOf<CitySearchView?>(null) }
-    var cityLookupLoading by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }
     // 定位请求序号：仅用于作废过期的超时看门狗（防旧请求超时覆盖新结果）。
     var locateTick by remember { mutableStateOf(0) }
@@ -159,8 +169,18 @@ fun GeoScreen(
     fun runSearch(keywords: String) {
         searching = true
         Thread {
+            // 当前位置偏置（周边优先）：拿得到定位则转 GCJ-02 作为 near 传入
+            // （端口契约 GCJ-02，POI 检索按距离排序）；拿不到则无偏置搜索。
+            val nearGcj: GeoPoint? = try {
+                locationSensor.current()?.let {
+                    CoordConvert.wgs84ToGcj02(GeoPoint(it.lat, it.lng))
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "搜索定位偏置异常: ${e.message}")
+                null
+            }
             val view = try {
-                geoLbsPort.searchPlaces(keywords)
+                geoLbsPort.searchPlaces(keywords, near = nearGcj)
             } catch (e: Exception) {
                 Log.w(TAG, "LBS 搜索异常: ${e.message}")
                 GeoSearchView(ok = false, errorCode = "ERR_GEO_SEARCH", message = e.message)
@@ -170,6 +190,15 @@ fun GeoScreen(
                 searching = false
             }
         }.start()
+    }
+
+    // 防抖自动搜索（500ms 输入停顿即搜）：不依赖 IME 搜索键——拼音组合串/两次提交/竞态全部免疫；
+    // IME 搜索键仅作立即触发加速器。
+    LaunchedEffect(query.text) {
+        val kw = query.text.trim()
+        if (kw.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        if (query.text.trim() == kw) runSearch(kw)
     }
 
     fun coordinates(): Pair<Double, Double>? {
@@ -373,42 +402,11 @@ fun GeoScreen(
                     vm.setLng(gcj.lng.toString())
                     // 我的位置独立落位（GCJ-02）：画布蓝点 + 呼吸光圈用，不与选点态混用。
                     vm.setMyLocation(gcj.lat.toString(), gcj.lng.toString())
-                    // 短格式：坐标系细节（WGS84→GCJ-02）属实现口径，不再灌进状态胶囊。
-                    notice = "已定位 %.4f, %.4f".format(reading.lat, reading.lng); noticeOk = true
+                    // 经典化口径：定位成功只说「已定位」，坐标属调试信息（画布蓝点已表达位置）。
+                    notice = "已定位"; noticeOk = true
                     // 指南针读数随定位一并刷新（磁力计惰性接线，无硬件时显示占位说明）。
                     readCompass()
                 }
-            }
-        }.start()
-    }
-
-    fun lookupCity(latValue: Double, lngValue: Double) {
-        cityLookupLoading = true
-        Thread {
-            val result = try {
-                weatherPort.lookupCityByCoords(latValue, lngValue)
-            } catch (e: Exception) {
-                Log.w(TAG, "坐标反查城市异常: ${e.message}")
-                CitySearchView(ok = false, errorCode = "CITY_LOOKUP_EXCEPTION", message = e.message)
-            }
-            scope.launch {
-                cityLookup = result
-                cityLookupLoading = false
-            }
-        }.start()
-    }
-
-    fun addLookedUpCity(option: WeatherCityOptionView) {
-        Thread {
-            val result = weatherCityPort.add(option.name, option.lat, option.lng, option.locationId)
-            scope.launch {
-                onMessage(
-                    if (result.ok) {
-                        "已添加「${option.name}」到天气城市"
-                    } else {
-                        "${result.errorCode ?: "WRITE_FAILED"}：${result.message ?: "添加失败"}"
-                    },
-                )
             }
         }.start()
     }
@@ -428,9 +426,10 @@ fun GeoScreen(
         "origin" -> "点击地图设起点"
         "destination" -> "点击地图设终点"
         "measure" -> "点击地图打点测距"
-        "weather" -> "点击地图选天气城市"
         else -> null
     }
+    // 默认空闲态胶囊不渲染调试口吻文本（坐标/缩放/方位对普通用户是噪音）；
+    // 旋转态由指北针图标单独承载，有话要说时（搜索/定位/选点/notice）胶囊才出现。
     val statusText = buildString {
         append(
             when {
@@ -438,17 +437,9 @@ fun GeoScreen(
                 locating -> "定位中…"
                 pickLabel != null -> "$pickLabel（点此取消）"
                 notice != null -> notice ?: ""
-                else -> {
-                    // 默认态坐标截 4 位小数（≈11m 精度）：全精度长串挤成两行。
-                    val la = lat.toDoubleOrNull()?.let { "%.4f".format(it) } ?: lat
-                    val ln = lng.toDoubleOrNull()?.let { "%.4f".format(it) } ?: lng
-                    "地图 · $la, $ln（缩放 %.1f）".format(zoom)
-                }
+                else -> ""
             },
         )
-        val compass = compassText
-        // 无磁力计硬件时占位文案不进胶囊（信息为空却占一行）。
-        if (compass != null && !compass.startsWith("无") && !searching && !locating && pickLabel == null) append(" · 方位 $compass")
     }
 
     // 进场自动定位：进入地图子页即取位并把相机 fit 到真实位置（首帧用占位中心，
@@ -468,18 +459,135 @@ fun GeoScreen(
         }
     }
 
-    // 根布局 fillMaxSize + 抽屉沉底：原外层 verticalScroll 里放固定高度抽屉，
-    // 内容不足一屏时抽屉下方剩死区（不可点也不归属任何内容）。
-    // imePadding：adjustResize 纯遮盖机型上面板搜索框会被键盘整盖（基线 _buildBottomSheet
-    // 有 viewInsets.bottom 避让；对齐 WeatherScreen 同款组合口径，2026-11-12 走查发现补齐）。
-    Column(
+    // 全屏工作页路由（安静纸面 spec §5 搜索门面）：搜索条/次级入口点击展开面板。
+    var sheetExpanded by remember { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    // 收藏快照（B 方案）：草稿一旦成立不被后续点选覆盖；「收藏当前选点」/搜索菜单写入。
+    var favoriteDraft by remember { mutableStateOf<PlaceView?>(null) }
+    var favoriteDraftSource by remember { mutableStateOf<String?>(null) }
+    // 面板展开且在搜索 tab 时自动聚焦输入（face 点击 → 展开 → 键盘，一条动线）。
+    LaunchedEffect(sheetExpanded, tab) {
+        if (sheetExpanded && tab == "search") {
+            kotlinx.coroutines.delay(240)
+            searchFocus.requestFocus()
+        }
+    }
+
+    // 安静纸面 spec §5：地图即页面——全屏画布为底，一切 UI 悬浮其上（无页头/无框线/无分栏）。
+    // imePadding：adjustResize 纯遮盖机型上键盘会盖住面板表单（对齐 WeatherScreen 组合口径）。
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
     ) {
-        PageHeader(title = "地图", subtitle = "高德 REST 静态图 / LBS / 坐标纠偏", showBack = showBack, showMenu = !showBack)
-
+        // 原生地图画布（Lite3dMap AAR，手势缩放/平移/点击选点）全屏打底；
+        // lat/lng 须为 GCJ-02（LBS 选点与画布点击天然 GCJ-02，GPS 定位经
+        // wgs84ToGcj02 转换后才入状态）。路线折线与收藏标记随状态重绘。
+        AmapMapCanvas(
+            lat = lat.toDoubleOrNull() ?: 39.9042,
+            lng = lng.toDoubleOrNull() ?: 116.4074,
+            zoomLevel = zoom,
+            markerTitle = if (lat.toDoubleOrNull() != null) "选点" else null,
+            routePoints = routePoints,
+            markers = favoriteMarkers,
+            myLocation = if (myLat != null && myLng != null) {
+                PortLatLng(myLat!!.toDouble(), myLng!!.toDouble())
+            } else null,
+            onMapClick = { clickLat, clickLng ->
+                val point = GeoPoint(clickLat, clickLng)
+                when (pickMode) {
+                    "origin" -> {
+                        vm.setOrigin(PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null))
+                        pickMode = null
+                    }
+                    "destination" -> {
+                        vm.setDestination(PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null))
+                        pickMode = null
+                    }
+                    "measure" -> {
+                        // 已打满 2 点：忽略后续点击（重测走「清除打点」，不静默清空）。
+                        if (measurePoints.size >= 2) {
+                            notice = "已打满 2 点；重新开始请点「清除打点」"; noticeOk = false
+                        } else {
+                            measurePoints = measurePoints + point
+                            notice = if (measurePoints.size == 1) "已打 1 点，再点地图设第二点" else null
+                            if (measurePoints.size == 1) noticeOk = true
+                            if (measurePoints.size == 2) {
+                                measureView = geoPort.distance(
+                                    measurePoints[0].lat, measurePoints[0].lng,
+                                    measurePoints[1].lat, measurePoints[1].lng,
+                                )
+                                vm.fitToPoints(measurePoints)
+                            }
+                        }
+                    }
+                    else -> {
+                        // 无选点模式：画布点击即选点（GCJ-02 原生坐标，与 LBS 选点同轨道）。
+                        vm.setLat("%.6f".format(clickLat))
+                        vm.setLng("%.6f".format(clickLng))
+                        notice = null
+                    }
+                }
+            },
+            onZoomChanged = { vm.setZoom(it) },
+            onBearingChanged = { mapBearing = it },
+            northResetTick = northResetTick,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // 暗色适配蒙层：夜间瓦片（MAP_TYPE_NIGHT）已从瓦片层转暗，轻罩 10% 仅统一色温。
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(AppPalette.surface.copy(alpha = 0.10f)),
+        )
+        // 比例尺（左下，对齐基线 _buildScaleBar）：墨卡托换算取整到 1/2/5×10ⁿ；
+        // 悬浮于折叠面板上方（面板折叠档 220dp）。
+        ScaleBar(
+            mapLat = lat.toDoubleOrNull() ?: 39.9042,
+            zoom = zoom,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = AppDimens.space12, bottom = AppDimens.space220 + AppDimens.space12),
+        )
+        // 右下浮钮列：悬浮于折叠面板上方（面板展开档时被面板覆盖——表单模式地图控件无意义，经典行为）。
+        Column(
+            verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = AppDimens.space12, bottom = AppDimens.space220 + AppDimens.space12),
+        ) {
+            RoundIconButton(Icons.Filled.LocationOn, "我的位置") { locateMe() }
+            RoundIconButton(Icons.Filled.KeyboardArrowUp, "指北重置") {
+                northResetTick++
+                readCompass()
+            }
+            RoundIconButton(Icons.Filled.Add, "放大") {
+                vm.setZoom((zoom + 1f).coerceAtMost(18f))
+            }
+            RoundIconButton(Icons.Filled.KeyboardArrowDown, "缩小") {
+                vm.setZoom((zoom - 1f).coerceAtLeast(3f))
+            }
+        }
+        // 左上返回浮钮（替代 PageHeader——地图页无标题无副标）。
+        if (showBack) {
+            RoundIconButton(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                "返回",
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(AppDimens.space12),
+            ) { onBack() }
+        }
+        // 顶部悬浮层：状态胶囊 + 权限引导卡（有话才出现）。
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = AppDimens.space56, start = AppDimens.space12, end = AppDimens.space12),
+        ) {
         // 定位权限被拒：给可操作的授权出口，而非只留文案死路（对齐日历页 GuidanceCard 口径）。
         val locationGranted = context.checkSelfPermission(
             android.Manifest.permission.ACCESS_FINE_LOCATION,
@@ -490,16 +598,18 @@ fun GeoScreen(
         if (!locationGranted) {
             GuidanceCard(
                 message = "定位权限未授予",
-                detail = "「我的位置」与进场自动定位需要定位权限；授予后即可用，地图与纠偏功能不受影响",
+                detail = "「我的位置」与进场自动定位需要定位权限；授予后即可用，地图与纠偏工具不受影响",
                 actionLabel = "去授权",
                 onAction = { openAppSettings(context) },
             )
         }
 
-        // 顶部状态胶囊
+        // 顶部状态胶囊：空闲默认态整体不渲染（调试坐标/方位文本已砍除）——
+        // 无文本且地图未旋转时空胶囊残留一圈底色，直接隐藏。
+        if (statusText.isNotBlank() || abs(mapBearing) >= 0.5f) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space4),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -550,146 +660,98 @@ fun GeoScreen(
                 )
             }
         }
-
-        // 原生地图画布（Lite3dMap AAR，手势缩放/平移/点击选点）+ 右侧浮动控件；
-        // lat/lng 须为 GCJ-02（LBS 选点与画布点击天然 GCJ-02，GPS 定位经
-        // wgs84ToGcj02 转换后才入状态）。路线折线与收藏标记随状态重绘。
-        // weight(1f)：地图为页面常态内容，填满抽屉上方全部空间（消除固定 260dp 下的留白死区）。
-        Box(
+        }
+        }
+        // 底部功能面板浮层（安静纸面 spec §5）：沉底浮于地图之上，非分栏；
+        // 展开状态受搜索门面/次级入口驱动（requestedExpanded 路由）。
+        BottomSheetPanel(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .border(AppDimens.borderWidth, AppPalette.hairline, RoundedCornerShape(AppDimens.radiusMd)),
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+            collapsedHeight = AppDimens.space220,
+            expandedHeight = AppDimens.space420,
+            requestedExpanded = sheetExpanded,
+            onExpandedChange = { sheetExpanded = it },
         ) {
-            AmapMapCanvas(
-                lat = lat.toDoubleOrNull() ?: 39.9042,
-                lng = lng.toDoubleOrNull() ?: 116.4074,
-                zoomLevel = zoom,
-                markerTitle = if (lat.toDoubleOrNull() != null) "选点" else null,
-                routePoints = routePoints,
-                markers = favoriteMarkers,
-                myLocation = if (myLat != null && myLng != null) {
-                    PortLatLng(myLat!!.toDouble(), myLng!!.toDouble())
-                } else null,
-                onMapClick = { clickLat, clickLng ->
-                    val point = GeoPoint(clickLat, clickLng)
-                    when (pickMode) {
-                        "origin" -> {
-                            vm.setOrigin(PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null))
-                            pickMode = null
-                        }
-                        "destination" -> {
-                            vm.setDestination(PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null))
-                            pickMode = null
-                        }
-                        "measure" -> {
-                            // 已打满 2 点：忽略后续点击（重测走「清除打点」，不静默清空）。
-                            if (measurePoints.size >= 2) {
-                                notice = "已打满 2 点；重新开始请点「清除打点」"; noticeOk = false
-                            } else {
-                                measurePoints = measurePoints + point
-                                notice = if (measurePoints.size == 1) "已打 1 点，再点地图设第二点" else null
-                                if (measurePoints.size == 1) noticeOk = true
-                                if (measurePoints.size == 2) {
-                                    measureView = geoPort.distance(
-                                        measurePoints[0].lat, measurePoints[0].lng,
-                                        measurePoints[1].lat, measurePoints[1].lng,
-                                    )
-                                    vm.fitToPoints(measurePoints)
-                                }
-                            }
-                        }
-                        "weather" -> {
-                            pickMode = null
-                            vm.setTab("weather")
-                            lookupCity(clickLat, clickLng)
-                        }
-                        else -> {
-                            // 无选点模式：画布点击即选点（GCJ-02 原生坐标，与 LBS 选点同轨道）。
-                            vm.setLat("%.6f".format(clickLat))
-                            vm.setLng("%.6f".format(clickLng))
-                            notice = null
+            // 搜索门面（spec §5）：门面即真搜索框——所见即所输；聚焦全选旧词 + 展开面板；
+            // 防抖自动搜索（500ms 停顿即搜），IME 搜索键仅作立即触发加速器。
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("搜索地点 / 地址", style = AppType.compact, color = AppPalette.textMuted) },
+                leadingIcon = {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = AppPalette.textMuted, modifier = Modifier.size(AppDimens.space20))
+                },
+                singleLine = true,
+                textStyle = AppType.compact.copy(color = AppPalette.onSurface),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    // 跨 tab 搜索（用户反馈）：提交即切回搜索 tab 显示结果——
+                    // 否则切到其它功能 tab 后搜索提交无可见反馈，搜索形同失效。
+                    vm.setTab("search")
+                    if (query.text.isNotBlank()) runSearch(query.text.trim())
+                }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged {
+                        if (it.isFocused) {
+                            // 聚焦全选旧词：直接打字即替换，消掉「旧词尾+新词」拼接。
+                            query = query.copy(selection = TextRange(0, query.text.length))
+                            vm.setTab("search")
+                            sheetExpanded = true
                         }
                     }
-                },
-                onZoomChanged = { vm.setZoom(it) },
-                onBearingChanged = { mapBearing = it },
-                northResetTick = northResetTick,
-                modifier = Modifier.fillMaxSize(),
+                    .focusRequester(searchFocus),
             )
-            // 暗色适配蒙层：高德 REST 静态图为白底图，纯白块在暗色 UI 上割裂刺眼。
-            // 轻罩 22%：原 35% 压出「脏灰」半明半暗——压亮度但不浑浊，POI 仍可读。
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(AppPalette.surface.copy(alpha = 0.22f)),
-            )
-            // 比例尺（左下，对齐基线 _buildScaleBar）：墨卡托换算取整到 1/2/5×10ⁿ。
-            ScaleBar(
-                mapLat = lat.toDoubleOrNull() ?: 39.9042,
-                zoom = zoom,
-                modifier = Modifier.align(Alignment.BottomStart).padding(AppDimens.space12),
-            )
-            Column(
-                verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.align(Alignment.TopEnd).padding(AppDimens.space8),
-            ) {
-                RoundIconButton(Icons.Filled.LocationOn, "我的位置") { locateMe() }
-                RoundIconButton(Icons.Filled.KeyboardArrowUp, "指北重置") {
-                    northResetTick++
-                    readCompass()
-                }
-                RoundIconButton(Icons.Filled.Add, "放大") {
-                    vm.setZoom((zoom + 1f).coerceAtMost(18f))
-                }
-                RoundIconButton(Icons.Filled.KeyboardArrowDown, "缩小") {
-                    vm.setZoom((zoom - 1f).coerceAtLeast(3f))
-                }
-            }
-        }
-
-        // 底部分段面板（可拖拽抽屉：折叠/展开两档 snap，180ms easeOut 非 Spring）
-        // 折叠档 260dp：原 190dp 把「搜索地点」表单与主按钮拦腰切断。
-        BottomSheetPanel(
-            modifier = Modifier.fillMaxWidth(),
-            collapsedHeight = AppDimens.space260,
-            expandedHeight = AppDimens.space420,
-        ) {
-            // FlowRow 两行铺满：原横滑行第 5 个 tab 被折叠抽屉右缘裁切只露半个字。
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                for ((label, key) in PANEL_TABS) {
-                    FilterChip(
-                        selected = tab == key,
-                        onClick = { vm.setTab(key) },
-                        // 选中态 accent：原灰底白字与未选描边灰字对比不足，扫读分不清当前功能。
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AppPalette.l1Info.copy(alpha = 0.22f),
-                            selectedLabelColor = AppPalette.l1Info,
-                        ),
-                        label = { Text(label, style = AppType.compact) },
-                    )
+            Spacer(Modifier.height(AppDimens.space8))
+            // 次级入口行（spec §5）：五功能 icon+小字一行——入口不砍，权重让位搜索。
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for ((label, key, icon) in SECONDARY_ENTRIES) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClickLabel = label) {
+                                vm.setTab(key)
+                                sheetExpanded = true
+                            }
+                            .padding(vertical = AppDimens.space4),
+                    ) {
+                        Icon(icon, contentDescription = null, tint = if (tab == key) AppPalette.l1Info else AppPalette.onSurfaceVariant, modifier = Modifier.size(AppDimens.space20))
+                        Text(label, style = AppType.micro, color = if (tab == key) AppPalette.l1Info else AppPalette.textMuted)
+                    }
                 }
             }
             AppDivider()
+            // 折叠态只露门面：搜索条 face 即搜索入口，卡片内容仅展开态渲染——
+            // 否则折叠档内「门面搜索条 + 卡片输入框」同屏两个搜索框。
+            if (sheetExpanded) {
             val currentFavoriteNotice = favoriteNotice
             if (currentFavoriteNotice != null) {
                 Text(currentFavoriteNotice, style = AppType.micro, color = AppPalette.textMuted)
             }
             when (tab) {
                 "search" -> GeoSearchCard(
-                    query = query,
-                    onQueryChange = { query = it },
-                    onSearch = { if (query.isNotBlank()) runSearch(query.trim()) },
                     view = searchView,
                     loading = searching,
                     onPick = { place -> pick(place) },
                     onPickAsOrigin = { vm.setOrigin(it) },
                     onPickAsDestination = { vm.setDestination(it) },
+                    onGoHere = { place ->
+                        // 到这里（spec §5 搜索直通路线）：终点=结果地，起点由 planRoute
+                        // 的「我的位置」兜底自动补齐并规划（对齐经典地图「搜到即导航」动线）。
+                        vm.setDestination(place)
+                        vm.setTab("route")
+                        planRoute()
+                        sheetExpanded = true
+                    },
+                    onFavorite = { place ->
+                        // 收藏此地点（B 方案快照来源一）：名称/地址/坐标全预填，切收藏 tab。
+                        favoriteDraft = place
+                        favoriteDraftSource = "search"
+                        vm.setTab("favorite")
+                        sheetExpanded = true
+                    },
                 )
                 "route" -> GeoRouteCard(
                     origin = origin,
@@ -701,7 +763,6 @@ fun GeoScreen(
                     view = routeView,
                     loading = routeLoading,
                     onPlan = { planRoute() },
-                    onUseMyLocation = { useMyLocationAsOrigin() },
                     onClearOrigin = { vm.setOrigin(null) },
                     onClearDestination = { vm.setDestination(null) },
                     onPickMode = { setPickMode("origin") },
@@ -711,8 +772,22 @@ fun GeoScreen(
                     favorites = favorites,
                     lat = lat,
                     lng = lng,
+                    draft = favoriteDraft,
+                    draftSource = favoriteDraftSource,
+                    onUseCurrentPick = {
+                        // 收藏当前选点（快照动作）：对图上 marker 做快照；重复点击=重取。
+                        val latValue = lat.toDoubleOrNull()
+                        val lngValue = lng.toDoubleOrNull()
+                        if (latValue != null && lngValue != null) {
+                            favoriteDraft = PlaceView(name = "", lat = latValue, lng = lngValue, address = null)
+                            favoriteDraftSource = "map"
+                        }
+                    },
                     onAdd = { name, latValue, lngValue, folder ->
                         writeFavorite { favoritePort.add(name, latValue, lngValue, folder) }
+                        // 保存成功即清快照（下次收藏重新取点/从搜索带入）。
+                        favoriteDraft = null
+                        favoriteDraftSource = null
                     },
                     onDelete = { id -> writeFavorite { favoritePort.delete(id) } },
                     onPick = { place -> pick(place) },
@@ -730,25 +805,9 @@ fun GeoScreen(
                         notice = null
                     },
                 )
-                "weather" -> GeoWeatherCard(
-                    lat = lat,
-                    lng = lng,
-                    view = cityLookup,
-                    loading = cityLookupLoading,
-                    onLookup = { a, b -> lookupCity(a, b) },
-                    onAdd = { option -> addLookedUpCity(option) },
-                    pickActive = pickMode == "weather",
-                    onTogglePick = { setPickMode("weather") },
-                )
-                else -> GeoConvertCard(
-                    lat = lat,
-                    lng = lng,
-                    onConvert = { a, b -> convertView = geoPort.convertPoint(a, b) },
-                    view = convertView,
-                )
+            }
             }
         }
-        Spacer(Modifier.height(AppDimens.space8))
     }
 }
 

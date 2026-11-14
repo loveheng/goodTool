@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -88,6 +89,7 @@ import com.goodhub.goodtools.core.ports.CalendarSnapshotPort
 import com.goodhub.goodtools.core.ports.CalendarSnapshotView
 import com.goodhub.goodtools.core.ports.DayDensityView
 import com.goodhub.goodtools.core.ports.DayFacts
+import com.goodhub.goodtools.core.ports.DayKind
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -530,10 +532,10 @@ private fun MonthBand(
                     color = AppPalette.textMuted,
                     modifier = Modifier.padding(horizontal = AppDimens.space8, vertical = AppDimens.space4),
                 )
-                for (row in 0 until 6) {
-                    // 苹果日历口径（2026-11-12 手测反馈）：每月块完整 6 行网格，
-                    // 邻月补位日期灰显（DayCellView isCurrentMonth alpha 0.4）——
-                    // 月块边界即月界，不再与相邻月块共享/跳过行。高度恒定滚动更稳。
+                // 月块行数随当月实际行数走（2026-11-14 收敛裁决）：不再恒渲染 6 行——
+                // 邻月补位空白行是恒常灰空区，视觉重心失衡；月块边界 = 当月首末行。
+                val lastRow = (cells.indexOfLast { it.isCurrentMonth } / 7).coerceAtLeast(0)
+                for (row in 0..lastRow) {
                     Row(Modifier.fillMaxWidth()) {
                         for (col in 0 until 7) {
                             val cell = cells.getOrNull(row * 7 + col)
@@ -627,32 +629,37 @@ private fun YearBand(
                                         role = androidx.compose.ui.semantics.Role.Button,
                                     ) { onMonthClick(y, m) },
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(AppDimens.space2),
+                                    modifier = Modifier.padding(horizontal = AppDimens.space4, vertical = AppDimens.space2),
+                                ) {
                                     Text(
-                                        if (m == 1) "1月（$y）" else "${m}月",
+                                        "${m}月",
                                         style = AppType.micro,
                                         color = if (isCurrent) AppPalette.l1Info else AppPalette.onSurface,
                                     )
+                                    // 迷你月信息色块（2026-11-14 收敛裁决）：7sp×42 格日号低于可读下限，
+                                    // 退为着色块——休/班（语义色）+ 周末/常规（中性梯度）+ 今天/选中（强调）。
                                     for (r in 0 until 6) {
-                                        Row(modifier = Modifier.fillMaxWidth()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space2), modifier = Modifier.fillMaxWidth()) {
                                             for (c in 0 until 7) {
                                                 val cell = cells.getOrNull(r * 7 + c)
                                                 val date = cell?.date
-                                                Text(
-                                                    cell?.dayOfMonth?.toString() ?: "",
-                                                    fontSize = AppType.yearGridFontSize,
-                                                    lineHeight = AppType.yearGridLineHeight,
-                                                    textAlign = TextAlign.Center,
-                                                    color = when {
-                                                        // 选中（accent 实心感）与今天（info 描边档）分色，
-                                                        // 避免同色 ring 让用户把「今天」误读为选中格。
-                                                        date == selectedDate -> AppPalette.l2Accent
-                                                        date == today.toString() -> AppPalette.l1Info
-                                                        date in weekendDates -> AppPalette.textMuted
-                                                        cell?.isCurrentMonth == false -> AppPalette.textMuted.copy(alpha = 0.6f)
-                                                        else -> AppPalette.onSurface
-                                                    },
-                                                    modifier = Modifier.weight(1f),
+                                                val blockColor = when {
+                                                    cell == null || !cell.isCurrentMonth -> Color.Transparent
+                                                    date == selectedDate -> AppPalette.l2Accent
+                                                    date == today.toString() -> AppPalette.l1Info
+                                                    cell.kind == DayKind.holiday -> AppPalette.l2Accent.copy(alpha = 0.55f)
+                                                    cell.kind == DayKind.workday -> AppPalette.l1Info.copy(alpha = 0.55f)
+                                                    date in weekendDates -> AppPalette.onSurfaceVariant.copy(alpha = 0.5f)
+                                                    else -> AppPalette.onSurfaceVariant.copy(alpha = 0.22f)
+                                                }
+                                                Box(
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .height(AppDimens.space6)
+                                                        .background(blockColor, RoundedCornerShape(AppDimens.radiusBadge)),
                                                 )
                                             }
                                         }

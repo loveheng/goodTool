@@ -24,6 +24,7 @@ updated: 2026-11-12
   - 原生迁移后验收评估与补齐计划（实测盘点 / 风险登记 / 决策门 / 文档重评 / WBS 计划拆分）→ [project/native-migration-review.md](project/native-migration-review.md)
   - 原生工程规范与施工规程（工程要点采纳 / AI 施工规程 / 保真工序 / Day-2）→ [project/native-migration-playbook.md](project/native-migration-playbook.md)
   - App 页面重写评估（UI v2：四根因 + 分页体检 + 四步方案）→ [project/ui-rewrite.md](project/ui-rewrite.md)
+  - 安静纸面 · 设计语言 spec（无框账本/字号分层，计算器先行）→ [project/ui-paper-spec.md](project/ui-paper-spec.md)
   - Compose Compiler 稳定性报告（生成命令 / 指标基线 / 稳定性声明口径 / 门禁契约）→ [project/compose-stability.md](project/compose-stability.md)
   - 契约冻结清单（33 action / 错误码 / Binder 帧 / 7 Port / 版本源 + 机械对账断言）→ [project/contract-freeze.md](project/contract-freeze.md)
   - 超标页面拆分（日历 / 地图页按变化轴拆子目录）→ [project/pagespilt.md](project/pagespilt.md)

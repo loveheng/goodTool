@@ -30,6 +30,17 @@ import com.goodhub.goodtools.core.ports.RouteView
 class AmapLbsPort(context: Context, http: com.goodhub.goodtools.core.mcp.GeoHttpProvider) : GeoLbsPort(http) {
     private val appContext = context.applicationContext
 
+    // 搜索 SDK 隐私合规（AMapException「先调 updatePrivacyShow/updatePrivacyAgree」）：
+    // 幂等一次，nativeSearch/nativeRoute 首次调用前确保；未合规时 SDK 全接口拒绝。
+    private val privacyEnsured = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun ensureSearchPrivacy() {
+        if (privacyEnsured.compareAndSet(false, true)) {
+            com.amap.api.services.core.ServiceSettings.updatePrivacyShow(appContext, true, true)
+            com.amap.api.services.core.ServiceSettings.updatePrivacyAgree(appContext, true)
+        }
+    }
+
     /** 搜索：地理编码 + POI 双源合并（原生），任一源异常转 warnings，全败回落 REST。 */
     override fun searchPlaces(
         keywords: String,
@@ -38,14 +49,15 @@ class AmapLbsPort(context: Context, http: com.goodhub.goodtools.core.mcp.GeoHttp
         near: GeoPoint?,
     ): GeoSearchView {
         return try {
-            nativeSearch(keywords.trim(), city)
+            nativeSearch(keywords.trim(), city, near)
         } catch (e: Exception) {
             Log.w(TAG, "[LBS] 原生搜索失败，回落 REST：${e.message}")
             super.searchPlaces(keywords, city, coordSystem, near)
         }
     }
 
-    private fun nativeSearch(kw: String, city: String?): GeoSearchView {
+    private fun nativeSearch(kw: String, city: String?, near: GeoPoint?): GeoSearchView {
+        ensureSearchPrivacy()
         if (kw.isEmpty()) {
             return GeoSearchView(ok = false, errorCode = "MISSING_ARGUMENT", message = "搜索词为空")
         }
@@ -76,10 +88,16 @@ class AmapLbsPort(context: Context, http: com.goodhub.goodtools.core.mcp.GeoHttp
             warnings.add("geocode: ${(e as? AMapException)?.errorCode ?: e.message}")
         }
 
-        // 源 2：POI 关键字检索（同步）。
+        // 源 2：POI 关键字检索（同步）——near 存在时设周边 bound（10km 半径，距离优先）。
         try {
             val query = PoiSearchV2.Query(kw, "", city ?: "").apply { pageSize = 10 }
             val search = PoiSearchV2(appContext, query)
+            if (near != null) {
+                search.bound = PoiSearchV2.SearchBound(
+                    LatLonPoint(near.lat, near.lng),
+                    10_000,
+                )
+            }
             val result = search.searchPOI()
             for (poi in result.pois ?: emptyList()) {
                 val p = poi.latLonPoint ?: continue
@@ -102,6 +120,15 @@ class AmapLbsPort(context: Context, http: com.goodhub.goodtools.core.mcp.GeoHttp
             warnings.add("poi: ${(e as? AMapException)?.errorCode ?: e.message}")
         }
 
+        // 周边优先：near 存在时按到当前位置距离升序（地理编码源无城市约束会混入全国命中，
+        // 不排序则远端结果压过周边 POI）。
+        if (near != null) {
+            places.sortBy { p ->
+                val dLat = p.lat - near.lat
+                val dLng = p.lng - near.lng
+                dLat * dLat + dLng * dLng
+            }
+        }
         if (places.isEmpty()) {
             return GeoSearchView(ok = false, errorCode = "NO_RESULT", message = "未找到匹配地点", warnings = warnings)
         }
@@ -125,6 +152,7 @@ class AmapLbsPort(context: Context, http: com.goodhub.goodtools.core.mcp.GeoHttp
     }
 
     private fun nativeRoute(from: GeoPoint, to: GeoPoint, mode: String, city: String?): RouteView {
+        ensureSearchPrivacy()
         if (mode !in setOf("walking", "bicycling", "driving", "transit")) {
             return RouteView(ok = false, errorCode = "INVALID_ARGUMENT", message = "未知出行方式：$mode")
         }

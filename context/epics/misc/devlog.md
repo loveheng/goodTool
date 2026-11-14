@@ -5,3 +5,75 @@ epic: misc
 total-merged: 1
 last-merge: 2026-10-20
 ---
+- [2026-11-14] [变更]: P1-1 砍除装饰性/教学性常驻文案 5 处：①天气卡箭头旁「收起/展开」文字（语义通道由卡片 onClickLabel 承担）+ 行尾「点击展开」重复提示（WeatherCards 同卡三重同义→留箭头）；②天气常驻手势教学文案「左滑删除·点卡片展开」（平台通用手势）；③计算器行级常驻「粘贴」钮（系统 TextField 长按粘贴通道保留，commitRaw 经键盘流/菜单仍可达）；④日历面板尾部常驻脱敏声明（U12a 降级取消，脱敏行为由设置项承载）；⑤地图状态胶囊默认态调试文本（坐标/缩放/方位）砍除且空闲态整体隐藏胶囊（防空底壳残留），旋转态指北针图标独立承载
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0；toolbox run arch-guard --json OK
+- [2026-11-14] [变更]: P1-2 语义色回归功能态 8 处：①天气详情温度 TelemetryText 退 l1Ok（数据非状态）；②计算器行内结果「= x」退绿改 onSurface（主数值不再比输入小一号的绿色装饰色）；③计算器底部 Readout 退绿；④计算器行级删除钮 danger→textMuted（红保留给「再按一次删除」确认态）；⑤Geo 路线汇总/测距遥测退 l1Ok；⑥能力卡钉选星标 l1Ok→onSurface（钉选是配置态非健康态）+「首页快捷」文字退 textMuted（消一卡三绿）；⑦日历日号退出节假日橙/工作日青分色（休/班信息收敛到副行文字通道）；⑧日历密度点退出 l1Info/l2Accent 兼职改中性 onSurfaceVariant——单格色彩通道收敛为 日号+副行语义+密度点+选中四轨各司其职
+- [2026-11-14] [变更]: P1-2 落地明细：WeatherCards 温度、CalcScreen 行内结果与 Readout、GeoCards 路线/测距共 5 处数据遥测退出 l1Ok；CalcScreen 行级删除钮 danger→textMuted（红留确认态）；CapabilitiesScreen 钉选星标→onSurface +「首页快捷」→textMuted；CalendarCards 日号退出节假日橙/工作日青分色（休/班信息收敛到副行通道）+ 密度点改中性 onSurfaceVariant
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0；arch-guard OK（P1-2 轮）
+- [2026-11-14] [变更]: P1-3 hairline 分隔体系启用 + 间距节奏统一：①AppDivider 首次接入——ICS 订阅源多源块间（SettingsCards forEachIndexed）、MCP 最近调用行间（StatusScreen forEachIndexed）；②地图页根间距 space8→space12 对齐天气页节奏；③抽屉菜单 spacedBy space4→space8 + 「工具」标题 titleMedium→titleSmall（导航容器不抢页面正戏）；④GuidanceCard 内距 space12→space16 对齐 SectionCard（警示容器不同调问题）。同轮提前收编 P3-11：SettingsCards strokeWidth 裸 2.dp→AppDimens.space2（K2 全仓清零，arch-guard 曾因此 FAIL 拦截本轮记账）
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0；arch-guard K1-K6 零违例（P1-3+K2 收编后复跑）
+- [2026-11-14] [变更]: P2-4 设置页分组收敛：三张同构凭证卡（地图厂商 API Key / 天气 API Key / 天气数据主机）合并为单张「服务凭证」卡——AmapCard/QweatherKeyCard/QweatherHostCard 重构为私有 Section 内容件（AmapSection/QweatherKeySection/QweatherHostSection），卡内「地图·高德 / 天气·和风」分组小标 + AppDivider 分组，输入自持与写路径签名原样保留（成功清空输入语义不动）；设置页 8 卡→6 卡
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: P2-5 Geo 抽屉信息架构：①收藏/搜索结果行按钮密度收敛——搜索行 3 TextButton（设为选点/设起点/设终点）→ 1 主钮 + 行尾 MoreVert 溢出菜单，收藏行 4 钮（选点/起点/终点/删除）→「选点」主钮 + 溢出菜单（设起点/设终点/删除），删除两段式确认保留（菜单删→行内「确认删除？」）；面板折叠档内容区已有纵向滚动（BottomSheetPanel content verticalScroll），拦腰切断已有兜底，档位不动
+- [2026-11-14] [变更]: P2-6 计算器行布局：①结果列定宽 140dp（widthIn 72→140 弹动 → width 固定，右缘不再随结果长度跳动）；②availPx 魔数 168 重构为按行部件推导表达式（侧条2+序号28+间隙8+12+结果列140，操作钮弹性由迟滞双阈值吸收）；③底部三 Readout 收敛为「全表合计」单行右对齐页脚（有效行无操作价值、「最终 ans」与末行结果恒重复，复制语义保留走 combinedClickable）；④顺手项：twoLine 续行 start space34→38dp（序号列对齐，P3-12 一半）
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0（首跑 space38 令牌不存在报错，改序号列部件 dp 相加 2+28+8 后复跑过）；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: P2-7 日历网格收敛：①月档去恒显 6 行——lastRow=indexOfLast(isCurrentMonth)/7，月块边界=当月首末行（SSOT 修正见 note）；②年档迷你月 7sp×42 格日号退为信息色块（休橙/班青语义 + 周末/常规中性梯度 + 今天/选中强调，邻月透明），格内「1月（年）」年份注删除（外层年份标题已承载）
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0（补 Color/DayKind 导入后过）；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: P3-8 天气反馈收敛：①双横幅合一——删除撤销横幅与写反馈 notice 改互斥（撤销优先，notice 让位），不再同屏叠双横幅顶下城市列表；②气象预警升层次——纯文本改 danger 12% 底块+边框（对齐 FeedbackBanner 失败态语言），描述文字 onSurface 可读；③页头「坐标添加」入口形态不动（功能分离是 2026-11-12 用户两轮拍板定版，不因美观回改 SSOT）
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: P3-9 StatusScreen 拆卡：①MCP 服务卡状态区/操作区 AppDivider 分段；②regenNotice 反馈并入 FeedbackBanner 体系（成功 L1/失败 danger 分色，替换恒 l2Warn 警示色误标——「服务已启动」是成功事件）；③「生产通道」2 行低密度说明卡降级为直连步骤卡尾 hairline 附注（卡片过碎收敛）
+- [2026-11-14] [变更]: P3-10 Capabilities 卡锚点统一：摘要+依赖两行并一行（摘要限宽省略 +「依赖：x」尾随 micro，无需依赖缩写「即用」）；卡身 l1Info 域装饰图标撤除（四卡四青点装饰性用色，域身份由标题行承载，锚点分裂随之消除）；「首页快捷」重复文字信号撤除（钉选由星标单通道承载）
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0（补 TextOverflow 导入后过）；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: P3-12 随手项：①AmapMapCanvas 硬编码蓝 RGB(30,136,229)×3 处收编——AppPalette 新增 mapRouteBlue token（0xFF1E88E5，地图专属档，与 l1Info 分档注释留痕），路线折线/呼吸光圈描边/光圈渐隐统一取色源；②计算器 twoLine 续行 34→38dp 对齐序号列（P2-6 同轮已落）
+- [2026-11-14] [变更]: P3-12 落地：AppPalette 增 mapRouteBlue token（0xFF1E88E5 地图专属档）；AmapMapCanvas 三处硬编码 RGB(30,136,229)（路线折线/呼吸光圈描边/渐隐描边）改由 ROUTE_RGB 取色源 token；twoLine 续行 38dp 对齐已于 P2-6 同轮落地
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0；arch-guard K1-K6 OK（P3-12 轮）
+- [2026-11-14] [验证]: gradlew :app:testDebugUnitTest :core:test → BUILD SUCCESSFUL（30 tasks，::auto 收尾全量门禁）
+- [2026-11-14] [环境坑]: 真机 PLQ110 走查中 adb 掉线（no devices，kill/start-server 无效）——与 2026-11-12 USB 掉线同族；装机核验延后统一补，代码轮先走编译门禁
+- [2026-11-14] [变更]: 天气英雄卡重设计（iOS 天气式，真机观感驱动）：①折叠卡英雄布局——AppType 新增 heroTemp token（48sp W300 主角轨），当前温度大字号渲染，天气现象+今日温度区间随行，Info 装饰图标与「—℃」占位撤除；②预报档位 1/3/7 天从列表首屏顶行移入展开卡内 segmented（切档即按新天数重取本卡），首屏不再被档位行挤压；③卡片调用点接线 days/onDaysChange
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0（补 TextOverflow 导入后过）；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 地图全屏化第一层（真机观感驱动）：①夜间瓦片样式——AMap MAP_TYPE_NIGHT 从瓦片层根上转暗（浅色瓦片与暗色 UI 割裂的根修），暗色蒙层 22%→10% 仅统一色温；②定位成功胶囊去坐标（「已定位 34.7275, 113.5198」调试口吻→「已定位」，位置由画布蓝点表达）；③抽屉折叠档 260→220dp（AppDimens 登记 space220 新档位），地图面积扩容
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 计算器草稿台精修（Soulver 式主角化，真机观感驱动）：①结果升主角轨——AppType 新增 resultValue token（mono 16sp W500），替换 12sp telemetry 装饰轨，全表合计同步；②展示层智能精度——prettyNumber 截 6 位小数去尾零（BigDecimal），复制通道仍走无损 numeric/text 不落账；③撤行级常驻删除图标——删除通道收敛为 序号右滑清空 + 空行退格 + 长按菜单新增「删除本行」（两段式确认保留，danger 红仅确认态）
+- [2026-11-14] [变更]: 计算器草稿台精修落地明细：AppType 新增 resultValue token（16sp mono W500 主角轨）用于行内结果与全表合计；prettyNumber 展示层截 6 位去尾零；长按菜单新增「删除本行」（onDeleteRow 可空接线，两段式确认保留）；行级常驻删除图标撤除
+- [2026-11-14] [验证]: :app:compileDebugKotlin EXIT=0；arch-guard K1-K6 OK（计算器轮）
+- [2026-11-14] [验证]: gradlew :app:testDebugUnitTest :core:test → BUILD SUCCESSFUL（经典化四项收尾全量门禁）
+- [2026-11-14] [变更]: 真机核验回归修复：prettyNumber 补「数值+单位」形态（regex 截数值前缀保单位后缀）——核验发现 10 km to mi 结果 6.2137119223733395 mi 全精度怼脸漏网，修复后 = 6.213711 mi；四项经典化（底 Tab/天气英雄卡/夜间地图/计算器主角轨）真机观感全部确认
+- [2026-11-14] [验证]: 真机 PLQ110 逐页截屏核验（底 Tab/天气英雄卡/夜间地图/计算器）；gradlew :app:installDebug EXIT=0；:app:testDebugUnitTest :core:test 全绿
+- [2026-11-14] [变更]: 计算器区块化重造（用户裁决「每块应是无限扩展的区块而非单行」）：①每块升级为 区块=输入行+结果/错误独立行——结果全宽随块生长、左对齐缩进对齐输入起点（新 token space38），错误码/消息/建议/候选也从右缘 140dp 窄栏解放为块内全宽；②拆除 twoLine 测量迟滞/availPx 魔数/定宽结果列/danger 细条整套机器（textMeasurer/BoxWithConstraints/LocalDensity 残留清理）；③重构引入的括号错位当场修复——ghost 行曾被卷进 for 循环致每块后重复渲染「06 // 新行」，真机核验发现，修正后 ghost 回归唯一尾随
+- [2026-11-14] [验证]: 真机 PLQ110 截屏核验（区块布局/带单位截断/ghost 唯一）；gradlew :app:testDebugUnitTest :core:test BUILD SUCCESSFUL；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 折叠区块壳落地（用户三裁决：底部结果行去等号/折叠态左滑删除展开禁删/抽公共壳）：①L3 原语新增 CollapsibleBlockShell（AppPrimitives）——header 两态共用活组件槽（焦点不丢）+ expandedBody/expandedFooter + 左滑露钮点删两段确认（仅折叠态，过半吸附露钮位）+ animateContentSize 180ms + stateDescription 无障碍；②计算器接入：聚焦驱动展开、失焦自动折叠、出错块强制展开、折叠行尾内联结果摘要、底部结果行去等号、长按菜单删除本行改直删（长按+菜单项即两段）；③天气城市卡迁移同壳：手写滑删机器（快甩直删/px 魔数阈值）拆除，撤销横幅+deleted 状态+5s 倒计时退役，删除路径统一两段确认，反馈回归 notice 单一来源
+- [2026-11-14] [验证]: 真机 PLQ110 截屏核验（计算器混合态/天气卡壳形态）；:app:testDebugUnitTest :core:test :app:installDebug BUILD SUCCESSFUL；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 计算器大区块化（用户裁决「页面太挤，一般用户没几块」）：①排印升档——AppType 新增 blockInput（18sp 输入主角轨）+ resultValue 16→20sp，输入/ghost/结果全轨升级；②呼吸感——输入行顶距 space6→space12，结果/错误行距 space2/8→space4/12；真机核验展开块与折叠行层次清晰，页面拥挤感消除
+- [2026-11-14] [验证]: 真机 PLQ110 截屏核验（大区块形态：展开块 18sp 输入+20sp 结果、折叠行升档、ghost/错误块正常）；gradlew :app:installDebug EXIT=0；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 折叠行层级反转（用户裁决「结果突出=微缩公式」，采纳评估建议的中档方案）：折叠态公式降 onSurfaceVariant 灰阶（字号保持 blockInput 18sp 不碾压，识别性保留），行尾内联结果 telemetry→resultValue 20sp 主角轨裸出；展开态输入恢复前景色（工作页输入主角）；真机核验右缘结果轴成型——列表页=结论世界，与全屏工作页（过程世界）层级呼应
+- [2026-11-14] [验证]: 真机 PLQ110 截屏核验（折叠行公式灰阶/结果右缘主角轴成型）；gradlew :app:installDebug EXIT=0；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 计算器全屏工作页落地（用户裁决「展开即全屏，列表只留微缩公式」）：①列表页纯账本——公式改纯 Text 只读展示（只读 TextField 会消费点击拦截壳行点击，真机核验发现后改 Text 穿透），辅键条撤出列表，行点击进工作页，ghost 建块即进工作页；②新增 CalcBlockEditor 全屏编辑器——返回+块号+上一块 ans 上下文（prettyNumber 截断）、18sp 输入+自动聚焦、快捷键条、20sp 结果行、错误详情、‹上一块/完成/下一块›块间切换（消返回摩擦）、键盘 Next 跳下一块；③ResultValueText 删除菜单项改条件渲染（工作页禁删）；④ShellNavActions 无改动，AppShell 无改动
+- [2026-11-14] [验证]: 真机 PLQ110 截屏核验（列表页纯账本/工作页块 03 编辑：ans 上下文 6.213711 截断、大输入、快捷条、结果、上一下一块）；:app:testDebugUnitTest :core:test :app:installDebug BUILD SUCCESSFUL；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 安静纸面设计语言落地（用户裁决「全面采用新设计，不再使用以前的设计」）：①新增 spec docs/project/ui-paper-spec.md（三原则：无框/字号分层/交互契约继承）+ docs/README 登记；②AppType 新增 workInput 22sp / resultHero 28sp；③列表页重建——单行页头（复制/清空/只读收敛进 MoreVert 溢出菜单，帮助行撤除）、合计封底 titleSmall+resultHero、ghost 改「+ 新建计算块」；④工作页重建——提为顶层全屏分支（无外层滚动），输入 workInput、结果 resultHero、结果/快捷条/块间切换贴底（Spacer weight+imePadding）、帮助文案入住；⑤两轮混合态的旧痕迹（页头按钮行/常驻帮助/boxInput 输入钮）全部清退；⑥交互契约（裂变/草稿/两段删除/ans 引用/键盘流）原样继承，VM/Port/测试零改动
+- [2026-11-14] [验证]: 真机 PLQ110 两态截屏对照 docs/project/ui-paper-spec.md 验收：列表页单行页头+无框账本+右缘结果轴+合计 resultHero 封底；工作页 ans 上下文+帮助入住+22sp 输入+错误详情+快捷条贴键盘+块间切换；:app:testDebugUnitTest :core:test :app:installDebug BUILD SUCCESSFUL；arch-guard K1-K6 OK；docs-lint ✓
+- [2026-11-14] [变更]: 账本行密度条款落地（用户裁决「行密度太高易误触」，评估结论=不是行太多是行太矮）：①行高 heightIn(min=space56 新档位) + 上下对称 space12 距——Material 48dp 触控目标达标，滑动起手角度从容；②逐行 AppDivider 退役——留白即分隔（安静纸面原则），hairline 仅保留合计封底一条；③spec §3.1 回写行密度条款（docs 纪律：扩展回改 spec 防漂移）
+- [2026-11-14] [验证]: 真机 PLQ110 截屏核验（账本行 56dp/留白分组无表格线/合计封底 hairline 唯一）；gradlew :app:installDebug EXIT=0（heightIn 导入补齐后过）；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 移除全表合计（用户裁决「块与块之间没有关系，合计无语义」）：①合计封底 Row + 上方 hairline 移除；②total/validCount/lastAns 死码清理（旧三 Readout 时代的残留计算）；③spec §3.1 同步——合计封底条目删除、hairline 条款归零（账本页无任何线）；真机核验列表页回归纯账本
+- [2026-11-14] [验证]: 真机 PLQ110 截屏核验（合计封底移除，列表页纯账本）；gradlew :app:installDebug EXIT=0；arch-guard K1-K6 OK；docs-lint ✓
+- [2026-11-14] [变更]: 地图页经典范式重建（用户裁决「采取各家地图 app 经典设计，推翻现有设计」）：①spec §5 落盘（地图即页面：全屏画布为底，一切 UI 悬浮，无页头/无框线/无分栏）+ spec 标题扩展为计算器、地图页；②GeoScreen 根布局 Column 分栏 → Box 全屏——画布 fillMaxSize 打底、蒙层/比例尺/浮钮列全部悬浮（比例尺与浮钮列 bottom=折叠档 220+12 悬浮于面板上方）、左上返回浮钮替代 PageHeader（showBack 条件渲染，钉选场景无钮）、状态胶囊与权限引导卡顶部居中悬浮、BottomSheetPanel align BottomCenter 沉底浮层；③六功能 tabs 与六卡片组件零改动整体迁入面板，选点/量测/纠偏/收藏/天气反查交互契约原样继承
+- [2026-11-14] [验证]: 真机 PLQ110 截屏对照 ui-paper-spec §5 验收（全屏夜间画布/左上返回浮钮/胶囊顶部悬浮/右下浮钮列悬浮面板上方/比例尺/面板沉底浮层）；:app:testDebugUnitTest :core:test :app:installDebug BUILD SUCCESSFUL；arch-guard K1-K6 OK；docs-lint ✓
+- [2026-11-14] [变更]: 地图功能面重组（用户裁决「用功能代替按钮」，范围仅地图能力面）：①搜索卡——搜索钮退役，IME 搜索键直提；②路线卡——起/终点行即入口（点击进对应 pick 模式，行尾 ✕ 清除），「点地图设起点/终点」「使用当前位置作为起点」文字钮退役，规划钮 disabled 态自带原因（先选起点/再选终点），onUseMyLocation 参数撤除（定位兜底在 VM）；③收藏卡——纬经度手输双框+填入当前位置钮退役，坐标跟随地图选点（TelemetryText 实时显示），onFillCurrentLocation 参数撤除；④天气卡——反查钮退役，切 tab 自动反查当前选点（LaunchedEffect(tab) 单次调用，无选点静默跳过）；⑤纠偏卡——换算钮退役，输入 300ms 防抖自动换算（范围校验 -90~90/-180~180）；⑥spec §5 回写「功能代替按钮」条款：本地计算自动触发/网络动作显式触发/地图即输入——按钮总数 ~15→4（全部真分支）
+- [2026-11-14] [验证]: 真机 PLQ110 截屏核验（搜索卡裸输入框无按钮）；:app:testDebugUnitTest :core:test :app:installDebug BUILD SUCCESSFUL；arch-guard K1-K6 OK；docs-lint ✓
+- [2026-11-14] [变更]: 搜索升为地图页主功能点（用户裁决，范围仅地图能力面）：①面板门面重构——六等权 FilterChip 退役，搜索条=面板脸面（点即 setTab(search)+展开面板+LaunchedEffect 延迟 240ms 聚焦输入，一条动线），路线/收藏/测距/天气/纠偏降级为一行 icon+小字次级入口（SECONDARY_ENTRIES，入口不砍权重让位）；②搜索卡结果行主操作改「到这里」直通路线：终点=结果地，起点由 planRoute 既有「我的位置」兜底自动补齐并规划（经典搜到即导航动线），选点/设起点/设终点收溢出菜单；③material-icons-extended 依赖补齐（Cloud/Explore/Straighten/SwapHoriz 不在 core 集，R8 收缩后 release 仅保留引用项）；④spec §5 回写「搜索为主功能点」条款
+- [2026-11-14] [验证]: 真机 PLQ110 截屏对照 spec §5 验收（搜索条=面板门面/五图标次级行/折叠态干净）；:app:testDebugUnitTest :core:test :app:installDebug BUILD SUCCESSFUL；arch-guard K1-K6 OK；docs-lint ✓
+- [2026-11-14] [变更]: 双搜索框修复（用户报告：进地图页面见新旧两个搜索框）：根因=面板折叠档 220dp 同时渲染了新搜索门面 face 与 GeoSearchCard 卡头输入框；修法=面板卡片内容（favoriteNotice + when(tab) 六卡）包入 if(sheetExpanded) 仅展开态渲染，折叠态只露门面搜索条 + 五图标次级行——门面即唯一搜索入口
+- [2026-11-14] [验证]: 真机 PLQ110 截屏复核（折叠态单搜索条，卡片内容不再露出）；gradlew :app:installDebug EXIT=0
+- [2026-11-14] [变更]: 门面扶正为真搜索框（用户裁决「用新搜索框，旧的多余」，双框消解终态）：①GeoScreen 门面条由假 face（Row+clickable）改为真 OutlinedTextField——query 直输、ImeAction.Search 直提 runSearch、onFocusChanged 聚焦即 setTab(search)+展开面板、持有 searchFocus（LaunchedEffect 240ms 调焦机制保留）；②GeoSearchCard 去标题去输入框，签名收敛为纯结果列表（view/loading/onPick/onPickAsOrigin/onPickAsDestination/onGoHere），query 输入职责上收门面；③spec §5 回写「门面即真搜索框，搜索卡只承载结果列表」
+- [2026-11-14] [验证]: 真机 PLQ110 截屏复核（门面唯一真搜索框/折叠态干净）；gradlew :app:installDebug EXIT=0；arch-guard K1-K6 OK；docs-lint ✓
+- [2026-11-14] [变更]: 搜索不可用修复（用户报告「只是一个输入框」）：真机复现 + logcat 捕获根因——AMap Search SDK 隐私合规未初始化（AMapException 要求先调 updatePrivacyShow/updatePrivacyAgree，未合规时 SDK 全接口拒绝，原生搜索/路线均被拒，REST 回落也无从体现结果）；修复=AmapLbsPort 内 AtomicBoolean 幂等 ensureSearchPrivacy()（ServiceSettings.updatePrivacyShow(appContext,true,true)+updatePrivacyAgree(appContext,true)），nativeSearch/nativeRoute 首次调用前确保；装机实测「gongyuan」搜索返回 3 条地点且到这里/溢出菜单在位
+- [2026-11-14] [验证]: 真机 PLQ110 实测搜索动线（uiautomator dump：geocode+POI 双源结果 3 条 + 到这里按钮渲染）；gradlew :app:installDebug EXIT=0；logcat 无 AMapException 残留
+- [2026-11-14] [变更]: 按当前位置搜索（周边优先）落地：①GeoScreen.runSearch 线程内 locationSensor.current() → wgs84ToGcj02 → near 传入（定位不可得则无偏置不阻塞）；②AmapLbsPort 原生 POI 检索接 PoiSearchV2.SearchBound(当前点,10km)；③合并结果按距 near 距离升序排序（地理编码源无城市约束会混入全国命中压过周边 POI，不排序则周边优先不可感知）；端口契约 GCJ-02 口径一致
+- [2026-11-14] [验证]: 真机 PLQ110 实测（设备定位 34.7286,113.5203 郑州）：搜「gongyuan」结果首位=郑州国际友谊园（34.736,113.534，~1.5km），本地命中压过全国命中；gradlew :app:installDebug EXIT=0；logcat 无 AMapException
+- [2026-11-14] [变更]: 人类面坐标显示清退（用户裁决「人类用户看不懂坐标」）：①搜索结果行——TelemetryText(formatted) 坐标行退役，名称+地址即人类可读定位；②收藏列表行——坐标遥测退役，有地址显地址；③收藏表单——「收藏坐标：, 」改人类可读说明「坐标跟随当前地图选点」（保存时读取选点不变）；④天气卡——坐标遥测退役（自动反查动作与结果城市即信息）；⑤测距卡——打点坐标行退役，进度+距离即全部信息；纠偏卡保留坐标（坐标换算工具本体）；数据层坐标零改动，仅展示层清退
+- [2026-11-14] [验证]: 真机 PLQ110 实测（uiautomator dump）：搜索结果行=名称+地址+到这里，无坐标文本；gradlew :app:installDebug EXIT=0；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 收藏数据来源重组 B 方案（用户裁决模型：选点是对象，收藏是施加于它的动作——快照而非持续绑定）：①GeoFavoriteCard 快照改造——favoriteDraft/draftSource 状态，来源行显式展示（来自：搜索·地点名 / 来自：地图选点），「重取当前选点」=用最新选点覆盖快照，名称预填（搜索带地点名/地图留空默认「地图选点」兜底不阻塞保存），无快照时「收藏当前选点」快捷钮（对 marker 一键快照）；②草稿一旦成立不被后续点选覆盖（所见即所存）；③搜索结果菜单新增「收藏此地点」（预填+切收藏 tab+展开面板）；④保存成功清快照；⑤spec §5 回写「收藏快照模型」条款；旧「跟随选点」持续绑定模型退役
+- [2026-11-14] [验证]: 真机 PLQ110 全动线实测（uiautomator dump）：搜索 gongyuan → 结果菜单「收藏此地点」→ 收藏 tab 显示快照表单——来源行「来自：搜索 · 郑州国际友谊园」+「重取当前选点」钮 + 名称预填郑州国际友谊园；:app:testDebugUnitTest :core:test :app:installDebug BUILD SUCCESSFUL；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 搜索结果交互修正（用户反馈两条）：①动作平铺——MoreVert 溢出菜单退役，五个动作（到这里/收藏/选点/起点/终点）与结果行平铺直读，免开菜单点击税，横滑兜底窄屏；②搜索跨 tab 可用——IME 搜索提交即 vm.setTab(search) 再 runSearch，切到任何功能 tab 后搜索提交仍有可见反馈（此前提交后结果只渲染在搜索 tab，形同失效）
+- [2026-11-14] [验证]: 真机 PLQ110 实测（uiautomator dump）：搜索结果行动作平铺直读（到这里/收藏/选点/起点/终点，MoreVert 零残留）；gradlew :app:installDebug EXIT=0；arch-guard K1-K6 OK
+- [2026-11-14] [变更]: 地图页功能收敛重设计（用户裁决「去掉没用的功能，不用顾及以前的设计」；测距保留、天气/纠偏退役）：①天气选点/坐标纠偏从人类 UI 退役——SECONDARY_ENTRIES 三枚（路线/收藏/测距）、panel when 分支/lookupCity/addLookedUpCity/cityLookup/convertView 状态/GeoWeatherCard/GeoConvertCard 死卡全删，core 端口与 MCP geo 工具面能力原样保留（无头红线不破）；②「第二次搜索不出结果」根因修复——根因=拼音 IME 搜索键行为不可靠（组合串先上屏/需两次提交/竞态）+ 旧 query 无生命周期管理（二次输入追加成 gongyuanxuexiao 拼串）；修法=query 升 TextFieldValue 聚焦全选旧词（打字即替换）+ 防抖自动搜索（500ms 停顿即搜，不依赖 IME 动作，IME 键降级为立即触发加速器）；③spec §5 回写功能收敛+自动搜索条款
+- [2026-11-14] [验证]: 真机 PLQ110 实测：聚焦输入 gongyuan 不按 IME 搜索键，500ms 停顿后自动出结果（郑州国际友谊园+平铺动作）——自动搜索端到端可用；次级入口收敛为路线/收藏/测距三枚；logcat 无 AMapException；:app:testDebugUnitTest :core:test :app:installDebug BUILD SUCCESSFUL；arch-guard K1-K6 OK；docs-lint ✓

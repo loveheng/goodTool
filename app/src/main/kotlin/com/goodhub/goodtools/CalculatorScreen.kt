@@ -11,13 +11,16 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -26,14 +29,18 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,7 +64,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.KeyEvent
@@ -77,6 +83,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.semantics.Role
 import com.goodhub.goodtools.core.ports.CalcView
 import com.goodhub.goodtools.core.ports.CalculatorPort
+import com.goodhub.goodtools.ui.primitives.CollapsibleBlockShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -121,7 +128,8 @@ private fun CalcAccessoryBar(onInsert: (String) -> Unit) {
     }
 }
 
-/** 结果值文本：单击复制无损 numeric，长按操作菜单（弹性槽位 T4 口径）。 */
+/** 结果值文本：单击复制无损 numeric，长按操作菜单（弹性槽位 T4 口径）。
+ *  展示走智能精度（截 6 位去尾零），复制仍给无损值——显示与数据分离，不落账。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ResultValueText(
@@ -130,14 +138,18 @@ private fun ResultValueText(
     expression: String,
     copyText: (String, String) -> Unit,
     onInsertBelow: (() -> Unit)? = null,
+    onDeleteRow: (() -> Unit)? = null,
+    /** 工作页结果英雄轨（安静纸面 spec §3.2）：resultHero 28sp；列表/摘要不传。 */
+    hero: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Box(modifier) {
         Text(
-            "= $text",
-            style = AppType.telemetry,
-            color = AppPalette.l1Ok,
+            // 无等号（2026-11-14 用户裁决）：结果行的位置/字重已表达结论层，不再复算式记号。
+            prettyNumber(text),
+            style = if (hero) AppType.resultHero else AppType.resultValue,
+            color = AppPalette.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.combinedClickable(
@@ -163,8 +175,30 @@ private fun ResultValueText(
                     onClick = { menuExpanded = false; onInsertBelow() },
                 )
             }
+            if (onDeleteRow != null) {
+                DropdownMenuItem(
+                    text = { Text("删除本行", color = AppPalette.danger) },
+                    onClick = { menuExpanded = false; onDeleteRow.invoke() },
+                )
+            }
         }
     }
+}
+
+/** 展示层智能精度：小数截 6 位去尾零；「数值+单位」形态只截数值前缀保留单位；
+ *  非数值原文返回。复制通道不受影响（无损 numeric）。 */
+private fun prettyNumber(raw: String): String {
+    val m = Regex("^([-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?)(.*)$").find(raw.trim()) ?: return raw
+    val numPart = m.groupValues[1]
+    val suffix = m.groupValues[2]
+    val d = numPart.toDoubleOrNull() ?: return raw
+    if (!d.isFinite()) return raw
+    val trimmed = java.math.BigDecimal(numPart)
+        .setScale(6, java.math.RoundingMode.DOWN)
+        .stripTrailingZeros()
+        .toPlainString()
+        .removeSuffix(".0")
+    return "$trimmed$suffix"
 }
 
 @Composable
@@ -180,7 +214,7 @@ private fun Readout(label: String, value: String, onClick: () -> Unit, modifier:
             .padding(vertical = AppDimens.space8),
     ) {
         Text(label, style = AppType.micro, color = AppPalette.textMuted)
-        Text(value, style = AppType.telemetry, color = AppPalette.l1Ok, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(value, style = AppType.telemetry, color = AppPalette.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -211,8 +245,6 @@ fun CalculatorScreen(
 
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
-    val textMeasurer = rememberTextMeasurer()
-    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val focusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
 
@@ -243,13 +275,6 @@ fun CalculatorScreen(
         saveError?.let { onMessage(it); vm.clearSaveError() }
     }
 
-    val validCount = results.count { it?.ok == true }
-    val lastAns = results.lastOrNull { it?.ok == true && !it.numeric.isNullOrBlank() }?.numeric ?: "—"
-    val total = results.mapNotNull { it?.numeric?.toBigDecimalOrNull() }
-        .fold(BigDecimal.ZERO) { acc, value -> acc.add(value) }
-        .stripTrailingZeros()
-        .toPlainString()
-
     fun copyText(text: String, label: String) {
         clipboard.setText(AnnotatedString(text))
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -272,6 +297,36 @@ fun CalculatorScreen(
     var ghost by remember { mutableStateOf(TextFieldValue("")) }
     val ghostFocus = remember { FocusRequester() }
 
+    // 全屏工作页路由（2026-11-14 用户裁决）：非空 = 正在编辑该块——列表页=结论世界（纯账本），
+    // 工作页=过程世界（输入+快捷键+结果）。行点击进入，返回/完成回列表。
+    var editing by remember { mutableStateOf<Int?>(null) }
+    BackHandler(enabled = editing != null) { editing = null }
+
+    // 安静纸面 spec §3.2：工作页全屏（无外层滚动），列表页才是滚动账本。
+    val editIdx = editing?.takeIf { it in fieldValues.indices }
+    if (!readerMode && editIdx != null) {
+        CalcBlockEditor(
+            index = editIdx,
+            fieldValue = fieldValues[editIdx],
+            view = results.getOrNull(editIdx),
+            expression = lines.getOrElse(editIdx) { "" },
+            prevAns = results.getOrNull(editIdx - 1)
+                ?.takeIf { it.ok && !it.numeric.isNullOrBlank() }?.numeric,
+            hasPrev = editIdx > 0,
+            hasNext = editIdx < fieldValues.lastIndex,
+            onValueChange = { vm.onValueChange(editIdx, it) },
+            onClear = { vm.clearRow(editIdx) },
+            onInsert = { vm.insertAtCursor(editIdx, it) },
+            onInsertBelow = {
+                val n = results.getOrNull(editIdx)?.numeric
+                if (n != null) vm.insertValueBelow(editIdx, n)
+            },
+            onPrev = { editing = editIdx - 1; vm.setFocused(editIdx - 1) },
+            onNext = { editing = editIdx + 1; vm.setFocused(editIdx + 1) },
+            onClose = { editing = null },
+            copyText = { value, label -> copyText(value, label) },
+        )
+    } else {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -280,28 +335,20 @@ fun CalculatorScreen(
         PageHeader(
             showMenu = !showBack,
             title = "草稿计算台",
-            // 短副标题：原「逐块输入即出结果 · 点结果复制数值」被顶部动作钮挤压换行断字。
-            subtitle = "逐块输入即出结果",
             showBack = showBack,
             actions = {
-                // 文字钮替代图标：「复制」与「只读视图」原先同用 List 字形（同形不同义）。
-                TextButton(onClick = { copyText(paperText(), "整张草稿") }) {
-                    Text("复制", style = AppType.compact, color = AppPalette.onSurfaceVariant)
+                // 安静纸面 spec §3.1：单行页头——三按钮收敛进溢出菜单。
+                var menuOpen by remember { mutableStateOf(false) }
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "更多操作", tint = AppPalette.onSurfaceVariant)
                 }
-                IconButton(onClick = { vm.requestClear() }) {
-                    Icon(Icons.Filled.Delete, contentDescription = "清空草稿", tint = AppPalette.onSurfaceVariant)
-                }
-                IconButton(onClick = { vm.setReaderMode(!readerMode) }) {
-                    Icon(
-                        if (readerMode) Icons.Filled.Edit else Icons.AutoMirrored.Filled.List,
-                        contentDescription = if (readerMode) "返回编辑" else "只读视图",
-                        tint = if (readerMode) AppPalette.l1Info else AppPalette.onSurfaceVariant,
-                    )
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("复制整张草稿") }, onClick = { menuOpen = false; copyText(paperText(), "整张草稿") })
+                    DropdownMenuItem(text = { Text("清空草稿") }, onClick = { menuOpen = false; vm.requestClear() })
+                    DropdownMenuItem(text = { Text(if (readerMode) "退出只读视图" else "只读视图") }, onClick = { menuOpen = false; vm.setReaderMode(!readerMode) })
                 }
             },
         )
-        // 两行帮助合并为一行（原占近 1/4 屏头部）。
-        Text("ans + 50 引用上一成功块 · 多行粘贴按行裂变，>30 行需确认", style = AppType.micro, color = AppPalette.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (readerMode) Text("正在只读浏览", style = AppType.micro, color = AppPalette.l1Info)
 
         if (readerMode) {
@@ -309,192 +356,100 @@ fun CalculatorScreen(
                 Text(paperText(), style = AppType.body, color = AppPalette.onSurface, modifier = Modifier.padding(vertical = AppDimens.space16))
             }
         } else {
-            CalcAccessoryBar(onInsert = { snippet ->
-                vm.insertAtCursor(focused.coerceIn(0, fieldValues.lastIndex.coerceAtLeast(0)), snippet)
-            })
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val availPx = constraints.maxWidth - with(density) { AppDimens.space168.toPx() }
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space8)) {
+            // 列表页（纯账本）：无输入工具，行点击进全屏工作页；左滑删除两段确认。
+            // 区块布局（2026-11-14 用户裁决）：每行升级为「区块」——输入行 + 结果/错误独立行，
+            // 块体随内容生长（结果出现即多一行，长表达式/多候选不挤右缘）。
+            // 旧「右缘定宽结果列 + twoLine 测量迟滞」机器整体拆除。
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space8)) {
                     for (i in fieldValues.indices) {
                         val rowFocus = remember { FocusRequester() }
                         focusRequesters[i] = rowFocus
                         val view = results.getOrNull(i)
                         val requester = remember(i) { BringIntoViewRequester() }
                         val resultText = if (view?.ok == true) view.text.orEmpty() else null
-                        var twoLine by remember(i) { mutableStateOf(false) }
-                        if (resultText != null) {
-                            val gapPx = with(density) { AppDimens.space12.toPx() }
-                            val formulaPx = remember(lines[i]) {
-                                textMeasurer.measure(AnnotatedString(lines[i]), style = AppType.body).size.width.toFloat()
-                            }
-                            val resultPx = remember(resultText) {
-                                textMeasurer.measure(AnnotatedString(resultText), style = AppType.telemetry).size.width.toFloat()
-                            }
-                            LaunchedEffect(resultText, formulaPx) {
-                                twoLine = if (twoLine) {
-                                    formulaPx + gapPx + resultPx < availPx * 0.75f
-                                } else {
-                                    formulaPx + gapPx + resultPx > availPx * 0.95f
-                                }
-                            }
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        // 列表行（纯账本）：只读公式展示 + 行尾结果主角 + 左滑两段删除；
+                        // 点击进全屏工作页。行内不再有输入/展开态。
+                        CollapsibleBlockShell(
+                            expanded = false,
+                            onToggle = { editing = i; vm.setFocused(i) },
+                            onDelete = { vm.removeBlock(i) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
-                                .background(if (focused == i) AppPalette.surfaceRaised else Color.Transparent)
-                                .padding(vertical = AppDimens.space6)
                                 .bringIntoViewRequester(requester),
-                        ) {
-                            Box(
-                                Modifier
-                                    .width(AppDimens.space2)
-                                    .fillMaxHeight()
-                                    .background(if (focused == i) AppPalette.l1Info else Color.Transparent),
-                            )
-                            var acc by remember(i) { mutableStateOf(0f) }
-                            Box(
-                                modifier = Modifier
-                                    .width(AppDimens.space28)
-                                    .fillMaxHeight()
-                                    .pointerInput(i) {
-                                        detectHorizontalDragGestures(
-                                            onDragStart = { acc = 0f },
-                                            onHorizontalDrag = { _, delta ->
-                                                acc += delta
-                                                if (acc > 30f && fieldValues[i].text.isNotEmpty()) {
-                                                    vm.clearRow(i)
-                                                    acc = 0f
-                                                }
-                                            },
-                                        )
-                                    },
-                            ) {
-                                Text(
-                                    "%02d".format(i + 1),
-                                    style = AppType.micro,
-                                    color = if (view != null && !view.ok) AppPalette.danger else AppPalette.textMuted,
+                            header = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
-                                        .width(AppDimens.space24)
-                                        .fillMaxHeight()
-                                        .wrapContentHeight(Alignment.CenterVertically)
-                                        .clickable { rowFocus.requestFocus() },
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                            Spacer(Modifier.width(AppDimens.space8))
-                            BasicTextField(
-                                value = fieldValues[i],
-                                onValueChange = { vm.onValueChange(i, it) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .focusRequester(rowFocus)
-                                    .onFocusChanged {
-                                        if (it.isFocused) vm.setFocused(i)
-                                        // 失焦回行首：长表达式前缀重新可见（原失焦停在尾部，前缀永久不可见）。
-                                        else vm.resetRowScroll(i)
-                                    }
-                                    .onPreviewKeyEvent { e: KeyEvent ->
-                                        val nk = e.nativeKeyEvent
-                                        if (nk.action == android.view.KeyEvent.ACTION_DOWN &&
-                                            nk.keyCode == android.view.KeyEvent.KEYCODE_DEL &&
-                                            fieldValues[i].text.isEmpty() && fieldValues.size > 1
-                                        ) {
-                                            if (pendingDelete == i) vm.removeBlock(i) else vm.togglePendingDelete(i)
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    },
-                                textStyle = AppType.body.copy(color = AppPalette.onSurface),
-                                singleLine = true,
-                                keyboardOptions = KbOptions(imeAction = ImeAction.Next),
-                                cursorBrush = SolidColor(AppPalette.l1Info),
-                                decorationBox = { inner ->
-                                    Box(contentAlignment = Alignment.CenterStart) {
-                                        if (fieldValues[i].text.isEmpty()) {
-                                            Text("// 输入公式或单位换算…", style = AppType.micro, color = AppPalette.textMuted)
-                                        }
-                                        inner()
-                                    }
-                                },
-                            )
-                            Spacer(Modifier.width(AppDimens.space8))
-                            // 行内操作收敛：TextButton 的最小尺寸/内边距过重，改轻量文字钮。
-                            if (fieldValues[i].text.isNotEmpty()) {
-                                Text(
-                                    "清空", style = AppType.compact, color = AppPalette.textMuted,
-                                    modifier = Modifier.clickable { vm.clearRow(i) }.padding(horizontal = AppDimens.space4),
-                                )
-                            }
-                            Text(
-                                "粘贴", style = AppType.compact, color = AppPalette.textMuted,
-                                modifier = Modifier.clickable { vm.commitRaw(i, clipboard.getText()?.text ?: return@clickable) }.padding(horizontal = AppDimens.space4),
-                            )
-                            Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.widthIn(min = AppDimens.space72, max = AppDimens.space140)) {
-                                when {
-                                    view == null -> Text("·", style = AppType.micro, color = AppPalette.textMuted)
-                                    view.ok -> if (twoLine) {
-                                        Text("= …", style = AppType.micro, color = AppPalette.textMuted, maxLines =1)
-                                    } else {
-                                        ResultValueText(
-                                            text = resultText ?: "",
-                                            numeric = view.numeric,
-                                            expression = lines[i],
-                                            copyText = { value, label -> copyText(value, label) },
-                                            onInsertBelow = {
-                                                val n = view.numeric
-                                                if (n != null) vm.insertValueBelow(i, n)
-                                            },
+                                        .fillMaxWidth()
+                                        // 账本行密度条款（安静纸面 spec §3.1）：最小 56dp 触控目标
+                                        // + 上下对称距——高度达标后滑动起手才不易歪斜误触。
+                                        .heightIn(min = AppDimens.space56)
+                                        .height(IntrinsicSize.Min)
+                                        .padding(top = AppDimens.space12, bottom = AppDimens.space12),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .width(AppDimens.space2)
+                                            .fillMaxHeight()
+                                            .background(if (view != null && !view.ok) AppPalette.danger else Color.Transparent),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(AppDimens.space28)
+                                            .fillMaxHeight(),
+                                    ) {
+                                        Text(
+                                            "%02d".format(i + 1),
+                                            style = AppType.micro,
+                                            color = if (view != null && !view.ok) AppPalette.danger else AppPalette.textMuted,
+                                            modifier = Modifier
+                                                .width(AppDimens.space24)
+                                                .fillMaxHeight()
+                                                .wrapContentHeight(Alignment.CenterVertically),
+                                            textAlign = TextAlign.Center,
                                         )
                                     }
-                                    else -> Column(horizontalAlignment = Alignment.End) {
-                                        Text(view.errorCode ?: "ERROR", style = AppType.micro, color = AppPalette.danger, maxLines = 1)
-                                        Text(view.message ?: "输入有误", style = AppType.micro, color = AppPalette.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable {
-                                            val m = Regex("Line (\\d+)").find(view.errorCode.orEmpty() + " " + view.message.orEmpty())
-                                            val root = m?.groupValues?.get(1)?.toIntOrNull()?.minus(1)
-                                            vm.setFocused(if (root != null && root in fieldValues.indices) root else i)
-                                            vm.clearPendingDelete()
-                                            scope.launch { requester.bringIntoView() }
-                                        })
-                                        val suggestion = view.suggestion
-                                        if (suggestion != null) {
-                                            Text(suggestion, style = AppType.micro, color = AppPalette.l2Warn, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { vm.setFocused(i) })
-                                        }
-                                        if (view.candidates.isNotEmpty()) {
-                                            Text("候选：${view.candidates.joinToString(" / ")}", style = AppType.micro, color = AppPalette.l2Warn, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { vm.setFocused(i) })
-                                        }
+                                    Spacer(Modifier.width(AppDimens.space8))
+                                    // 纯展示 Text（非 TextField）：只读账本不吃点击事件，
+                                    // 行点击穿透到壳 → 进工作页。
+                                    if (fieldValues[i].text.isEmpty()) {
+                                        Text(
+                                            "// 空块 · 点击开始计算",
+                                            style = AppType.micro,
+                                            color = AppPalette.textMuted,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else {
+                                        Text(
+                                            fieldValues[i].text,
+                                            style = AppType.blockInput.copy(color = AppPalette.onSurfaceVariant),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    // 行尾结果主角（账本右缘轴）；出错行让位错误码（danger）。
+                                    when {
+                                        pendingDelete == i -> Text("再按一次删除", style = AppType.micro, color = AppPalette.danger)
+                                        view != null && !view.ok -> Text(
+                                            view.errorCode ?: "ERROR",
+                                            style = AppType.micro,
+                                            color = AppPalette.danger,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(start = AppDimens.space8),
+                                        )
+                                        resultText != null -> Text(
+                                            prettyNumber(resultText),
+                                            style = AppType.resultValue,
+                                            color = AppPalette.onSurface,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(start = AppDimens.space8),
+                                        )
                                     }
                                 }
-                            }
-                            if (fieldValues.size > 1) {
-                                if (pendingDelete == i) {
-                                    TextButton(onClick = { vm.removeBlock(i) }) {
-                                        Text("再按一次删除", style = AppType.micro, color = AppPalette.danger)
-                                    }
-                                } else {
-                                    IconButton(onClick = { vm.togglePendingDelete(i) }) {
-                                        Icon(Icons.Filled.Delete, contentDescription = "删除第 ${i + 1} 行", tint = AppPalette.danger)
-                                    }
-                                }
-                            }
-                        }
-                        if (view != null && !view.ok) {
-                            Box(Modifier.fillMaxWidth().height(AppDimens.space2).background(AppPalette.danger).padding(start = AppDimens.space36))
-                        }
-                        if (twoLine && view?.ok == true && resultText != null) {
-                            ResultValueText(
-                                text = resultText, numeric = view.numeric, expression = lines[i],
-                                copyText = { value, label -> copyText(value, label) },
-                                onInsertBelow = {
-                                    val n = view.numeric
-                                    if (n != null) vm.insertValueBelow(i, n)
-                                },
-                                modifier = Modifier.fillMaxWidth().padding(start = AppDimens.space34),
-                            )
-                        }
-                        AppDivider()
+                            },
+                        )
+                        // 逐行 hairline 退役（安静纸面 spec §3.1）：留白即分隔，纸面不留表格线。
                     }
                     // ghost 常驻块：末尾恒有一个未落账的空行，键入即提交为新块。
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -506,6 +461,8 @@ fun CalculatorScreen(
                                 if (g.composition != null) { ghost = g; return@BasicTextField }
                                 val text = g.text.replace("\n", "")
                                 if (text.isNotEmpty()) {
+                                    // 建块即进工作页：新块序号 = 追加前块数。
+                                    editing = fieldValues.size
                                     vm.appendLine(text)
                                     ghost = TextFieldValue("")
                                 } else {
@@ -516,20 +473,19 @@ fun CalculatorScreen(
                                 .weight(1f)
                                 .focusRequester(ghostFocus)
                                 .onFocusChanged { if (it.isFocused) vm.setFocused(fieldValues.size) },
-                            textStyle = AppType.body.copy(color = AppPalette.onSurface),
+                            textStyle = AppType.blockInput.copy(color = AppPalette.onSurface),
                             singleLine = true,
                             keyboardOptions = KbOptions(imeAction = ImeAction.Done),
                             cursorBrush = SolidColor(AppPalette.l1Info),
                             decorationBox = { inner ->
                                 Box(contentAlignment = Alignment.CenterStart) {
-                                    if (ghost.text.isEmpty()) Text("// 新行", style = AppType.micro, color = AppPalette.textMuted)
+                                    if (ghost.text.isEmpty()) Text("+ 新建计算块", style = AppType.micro, color = AppPalette.textMuted)
                                     inner()
                                 }
                             },
                         )
                     }
                     Spacer(Modifier.fillMaxWidth().height(AppDimens.space24).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { ghostFocus.requestFocus() })
-                }
             }
         }
 
@@ -542,13 +498,7 @@ fun CalculatorScreen(
             }
             AppDivider()
         }
-
-        AppDivider()
-        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8), modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space8)) {
-            Readout("有效行", validCount.toString(), { copyText(validCount.toString(), "有效行") }, Modifier.weight(1f))
-            Readout("最终 ans", lastAns, { copyText(lastAns, "最终 ans") }, Modifier.weight(1f))
-            Readout("全表合计", total, { copyText(total, "全表合计") }, Modifier.weight(1f))
-        }
+    }
     }
 
     // >30 行裂变确认（spec §3）：确认前不落任何变更。
@@ -573,5 +523,149 @@ fun CalculatorScreen(
             confirmButton = { TextButton(onClick = { vm.applyPendingClear() }) { Text("清空") } },
             dismissButton = { TextButton(onClick = { vm.cancelPendingClear() }) { Text("取消") } },
         )
+    }
+}
+
+/** 全屏工作页（块编辑器）：输入 + 快捷键条 + 结果行 + 上下块切换；
+ *  顶部携带上一块 ans 上下文（ans 引用链的工作流底线）。列表页保持纯账本。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CalcBlockEditor(
+    index: Int,
+    fieldValue: TextFieldValue,
+    view: CalcView?,
+    expression: String,
+    prevAns: String?,
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    onValueChange: (TextFieldValue) -> Unit,
+    onClear: () -> Unit,
+    onInsert: (String) -> Unit,
+    onInsertBelow: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+    copyText: (String, String) -> Unit,
+) {
+    val rowFocus = remember { FocusRequester() }
+    LaunchedEffect(index) { rowFocus.requestFocus() }
+    val resultText = if (view?.ok == true) view.text.orEmpty() else null
+
+    // 安静纸面 spec §3.2：全屏工作页——输入居上，结果/快捷键/切换贴底。
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+    ) {
+        // 页头：返回 + 块号 + 上一块 ans 上下文（引用链可见）。
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回列表", tint = AppPalette.onSurfaceVariant)
+            }
+            Text("块 %02d".format(index + 1), style = AppType.titleMedium, color = AppPalette.onSurface, modifier = Modifier.weight(1f))
+            if (index > 0 && prevAns != null) {
+                TelemetryText("上一块 ans = ${prettyNumber(prevAns)}")
+            }
+        }
+        // 帮助文案住工作页（列表页不再常驻）。
+        Text(
+            "ans + 50 引用上一成功块 · 多行粘贴按行裂变，>30 行需确认",
+            style = AppType.micro,
+            color = AppPalette.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = AppDimens.space16),
+        )
+        Spacer(Modifier.height(AppDimens.space24))
+        // 输入行：workInput 22sp 主角。
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        ) {
+            Box(Modifier.width(AppDimens.space2).fillMaxHeight().background(AppPalette.l1Info))
+            Text(
+                "%02d".format(index + 1),
+                style = AppType.micro,
+                color = AppPalette.textMuted,
+                modifier = Modifier
+                    .width(AppDimens.space28)
+                    .fillMaxHeight()
+                    .wrapContentHeight(Alignment.CenterVertically),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.width(AppDimens.space8))
+            BasicTextField(
+                value = fieldValue,
+                onValueChange = onValueChange,
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(rowFocus),
+                textStyle = AppType.workInput.copy(color = AppPalette.onSurface),
+                singleLine = true,
+                keyboardOptions = KbOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { if (hasNext) onNext() }),
+                cursorBrush = SolidColor(AppPalette.l1Info),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (fieldValue.text.isEmpty()) {
+                            Text("// 输入公式或单位换算…", style = AppType.micro, color = AppPalette.textMuted)
+                        }
+                        inner()
+                    }
+                },
+            )
+            if (fieldValue.text.isNotEmpty()) {
+                Text(
+                    "清空", style = AppType.compact, color = AppPalette.textMuted,
+                    modifier = Modifier.clickable(onClick = onClear).padding(horizontal = AppDimens.space4),
+                )
+            }
+        }
+        // 贴底推压：结果区 + 快捷键条 + 块间切换沉到键盘上方。
+        Spacer(modifier = Modifier.weight(1f))
+        // 结果行（resultHero 28sp，无等号）或错误详情（全宽）。
+        when {
+            view == null -> Unit
+            view.ok && resultText != null -> ResultValueText(
+                text = resultText,
+                numeric = view.numeric,
+                expression = expression,
+                copyText = copyText,
+                onInsertBelow = onInsertBelow,
+                modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space4),
+                hero = true,
+            )
+            else -> Column(modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space4)) {
+                Text(view.errorCode ?: "ERROR", style = AppType.micro, color = AppPalette.danger, maxLines = 1)
+                Text(view.message ?: "输入有误", style = AppType.micro, color = AppPalette.textMuted)
+                val suggestion = view.suggestion
+                if (suggestion != null) {
+                    Text(suggestion, style = AppType.micro, color = AppPalette.l2Warn)
+                }
+                if (view.candidates.isNotEmpty()) {
+                    Text("候选：${view.candidates.joinToString(" / ")}", style = AppType.micro, color = AppPalette.l2Warn)
+                }
+            }
+        }
+        Spacer(Modifier.height(AppDimens.space12))
+        // 快捷键条只属于工作页，贴键盘。
+        CalcAccessoryBar(onInsert = onInsert)
+        Spacer(Modifier.height(AppDimens.space12))
+        // 块间切换：消返回摩擦（连续调多行的工作流）。
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TextButton(enabled = hasPrev, onClick = onPrev) {
+                Text("‹ 上一块", color = if (hasPrev) AppPalette.onSurfaceVariant else AppPalette.textMuted)
+            }
+            TextButton(onClick = onClose) {
+                Text("完成", color = AppPalette.l1Info)
+            }
+            TextButton(enabled = hasNext, onClick = onNext) {
+                Text("下一块 ›", color = if (hasNext) AppPalette.onSurfaceVariant else AppPalette.textMuted)
+            }
+        }
     }
 }

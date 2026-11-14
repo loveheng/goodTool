@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,12 +55,14 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.goodhub.goodtools.core.ports.CitySearchView
 import com.goodhub.goodtools.core.ports.WeatherCityOptionView
 import com.goodhub.goodtools.core.ports.WeatherView
 import com.goodhub.goodtools.core.service.WeatherCity
+import com.goodhub.goodtools.ui.primitives.CollapsibleBlockShell
 import kotlin.math.roundToInt
 
 @Composable
@@ -72,65 +75,29 @@ fun WeatherCityCard(
     onDelete: () -> Unit,
     summary: WeatherView? = null,
     summaryFailed: Boolean = false,
+    // 预报档位（1/3/7 天）改卡内 segmented 控制（2026-11-14 经典化裁决）：
+    // 折叠卡首屏不受档位行挤压，展开后档位紧贴详情数据。
+    days: Int = 3,
+    onDaysChange: (Int) -> Unit = {},
 ) {
-    // 手势为主、点按兜底（§4.8）：快甩（连续左拖）过阈值直接删除=手势主通道；
-    // 慢拖停驻露出态点删除键=兜底；误滑点卡片即弹回。手势不因兜底按钮而降级。
-    var offsetX by remember { mutableStateOf(0f) }
-    val revealX = -160f
-    Box(Modifier.fillMaxWidth()) {
-        if (offsetX < -8f) {
-            Box(
-                contentAlignment = Alignment.CenterEnd,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(AppDimens.space72)
-                    .background(AppPalette.danger, RoundedCornerShape(AppDimens.radiusMd))
-                    .padding(horizontal = AppDimens.space16)
-                    .clickable(onClick = onDelete),
-            ) {
-                Icon(Icons.Filled.Delete, contentDescription = "删除", tint = AppPalette.onStatus)
-            }
-        }
+    // 左滑删除由 CollapsibleBlockShell 接管（折叠态两段确认：露钮+点删；展开态禁删）。
+    // 快甩直删与撤销横幅按 2026-11-14 裁决退役——删除路径统一回归两段确认，
+    // 与计算器同壳同手势语言。
+    CollapsibleBlockShell(
+        expanded = expanded,
+        onToggle = onToggle,
+        onDelete = onDelete,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                customActions = listOf(CustomAccessibilityAction("删除") { onDelete(); true })
+            },
+        header = {
         SectionCard(
             title = city.name,
-            modifier = Modifier
-                .offset { IntOffset(offsetX.roundToInt(), 0) }
-                .pointerInput(Unit) {
-                    var lastDelta = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { lastDelta = 0f },
-                        onDragEnd = {
-                            // 手感口径（2026-11-12 手测反馈）：轻滑只露钮不误删——
-                            // 删除须拉满近整行（≤-195f）或快甩且已过露钮位（≤-160f）；
-                            // 过露钮位半程（≤-120f）松手回弹到露钮停留，可点删除键兜底。
-                            val flung = lastDelta < -20f && offsetX <= -160f
-                            if (flung || offsetX <= -195f) {
-                                onDelete()
-                                offsetX = 0f
-                            } else {
-                                offsetX = if (offsetX <= -120f) revealX else 0f
-                            }
-                            lastDelta = 0f
-                        },
-                        onDragCancel = { offsetX = 0f },
-                        onHorizontalDrag = { _, delta ->
-                            lastDelta = delta
-                            offsetX = (offsetX + delta).coerceIn(-200f, 0f)
-                        },
-                    )
-                }
-                .semantics {
-                    customActions = listOf(CustomAccessibilityAction("删除") { onDelete(); true })
-                }
-                .clickable(
-                    onClickLabel = if (expanded) "收起天气预报" else "展开天气预报",
-                    role = Role.Button,
-                ) {
-                    if (offsetX <= revealX / 2) offsetX = 0f else onToggle()
-                },
+            modifier = Modifier.fillMaxWidth(),
             trailing = {
-                // 箭头随展开态旋转（200ms，禁 Spring，对齐基线 AnimatedRotation 口径）；
-                // 文字「收起/展开」保留作第二通道（§6 双通道纪律）。
+                // 箭头随展开态旋转（200ms，禁 Spring，对齐基线 AnimatedRotation 口径）。
                 val rotation by animateFloatAsState(
                     targetValue = if (expanded) 180f else 0f,
                     animationSpec = tween(200),
@@ -143,43 +110,42 @@ fun WeatherCityCard(
                         tint = AppPalette.textMuted,
                         modifier = Modifier.rotate(rotation),
                     )
-                    Text(
-                        if (expanded) "收起" else "展开",
-                        style = AppType.micro,
-                        color = AppPalette.textMuted,
-                    )
                 }
             },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Info, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space16))
-                Spacer(Modifier.width(AppDimens.space8))
-                // 摘要来源：展开卡取 view，未展开卡取预热缓存（对齐旧版 _summaries）。
-                val effective = view ?: summary
-                val temp = effective?.now?.temp
-                TelemetryText(
+            // 英雄布局（iOS 天气式）：大字号当前温度为主角，天气现象随行，信息去装饰（Info 图标撤除）。
+            // 摘要来源：展开卡取 view，未展开卡取预热缓存（对齐旧版 _summaries）。
+            val effective = view?.takeIf { it.ok } ?: summary
+            val temp = effective?.now?.temp
+            val today = effective?.days?.firstOrNull()
+            Column {
+                Text(
                     when {
                         temp != null -> "$temp℃"
-                        summaryFailed -> "摘要获取失败 · 点卡查看"
-                        else -> "—℃"
+                        summaryFailed -> "--"
+                        else -> "--℃"
                     },
+                    style = AppType.heroTemp,
+                    color = AppPalette.onSurface,
+                    maxLines = 1,
                 )
-                Spacer(Modifier.width(AppDimens.space8))
+                Spacer(Modifier.height(AppDimens.space2))
                 Text(
                     when {
                         loading -> "读取中…"
                         view?.ok == false -> "取数失败 · 点击展开看原因"
-                        effective?.now != null -> effective.now?.text ?: "暂无实时数据"
+                        effective?.now?.text != null ->
+                            buildString {
+                                append(effective.now?.text)
+                                today?.tempRange?.let { append(" · $it") }
+                            }
+                        summaryFailed -> "摘要获取失败 · 点卡查看"
                         else -> "点击展开天气"
                     },
                     style = AppType.compact,
-                    color = AppPalette.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    if (expanded) "点击收起" else "点击展开",
-                    style = AppType.micro,
-                    color = AppPalette.textMuted,
+                    color = AppPalette.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (expanded) {
@@ -191,11 +157,25 @@ fun WeatherCityCard(
                         message = view.message,
                         suggestion = view.suggestion,
                     )
-                    view != null -> WeatherDetailBody(view)
+                    view != null -> {
+                        // 卡内预报档位 segmented：切档即按新天数重取本卡。
+                        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+                            for (option in listOf(1, 3, 7)) {
+                                FilterChip(
+                                    selected = days == option,
+                                    onClick = { onDaysChange(option) },
+                                    label = { Text("$option 天", style = AppType.compact) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(AppDimens.space4))
+                        WeatherDetailBody(view)
+                    }
                 }
             }
         }
-    }
+        }
+    )
 }
 
 @Composable
@@ -206,7 +186,7 @@ private fun WeatherDetailBody(view: WeatherView) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(now.text, style = AppType.listItem, color = AppPalette.onSurface)
                 Spacer(Modifier.width(AppDimens.space8))
-                TelemetryText("${now.temp ?: "—"}℃", color = AppPalette.l1Ok)
+                TelemetryText("${now.temp ?: "—"}℃")
                 val feelsLike = now.feelsLike
                 if (feelsLike != null) {
                     Spacer(Modifier.width(AppDimens.space8))
@@ -229,14 +209,20 @@ private fun WeatherDetailBody(view: WeatherView) {
             }
         }
         for (alert in view.alerts) {
-            Text(
-                "${alert.severity ?: ""}${alert.title}",
-                style = AppType.compact,
-                color = AppPalette.danger,
-            )
-            val description = alert.description
-            if (description != null) {
-                Text(description, style = AppType.micro, color = AppPalette.textMuted)
+            // 预警升层次：danger 12% 底块承载（对齐 FeedbackBanner 失败态语言），
+            // 不再以纯文本淹没在 micro 信息流里——预警是详情区最高优先级信息。
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AppPalette.danger.copy(alpha = 0.12f), RoundedCornerShape(AppDimens.radiusMd))
+                    .border(AppDimens.borderWidth, AppPalette.danger, RoundedCornerShape(AppDimens.radiusMd))
+                    .padding(AppDimens.space8),
+            ) {
+                Text("${alert.severity ?: ""}${alert.title}", style = AppType.compact, color = AppPalette.danger)
+                val description = alert.description
+                if (description != null) {
+                    Text(description, style = AppType.micro, color = AppPalette.onSurface)
+                }
             }
         }
         // 更新时间行条件渲染（对齐旧版）：无更新时间且非缓存回放时不渲染该行。

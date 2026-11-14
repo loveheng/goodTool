@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 
 internal data class DomainEntry(
     val name: String,
@@ -112,34 +113,23 @@ fun CapabilitiesScreen(
                         Icon(
                             Icons.Filled.Star,
                             contentDescription = if (isPinned) "已钉在首页" else "钉到首页",
-                            tint = if (isPinned) AppPalette.l1Ok else AppPalette.textMuted,
+                            tint = if (isPinned) AppPalette.onSurface else AppPalette.textMuted,
                         )
                     }
                 },
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(entry.icon, contentDescription = null, tint = AppPalette.l1Info)
-                    Spacer(Modifier.width(AppDimens.space8))
-                    Text(entry.summary, style = AppType.compact, color = AppPalette.onSurface)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = AppDimens.space8),
-                ) {
+                // 摘要+依赖并一行（单行摘要限宽省略）：卡头/卡身图标锚点分裂与两行平铺的堆砌感一并收敛；
+                // 域图标退出（四卡四青点是装饰性用色，域身份由标题行承载）。
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+                    Text(entry.summary, style = AppType.compact, color = AppPalette.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(
                         when {
-                            entry.dependency.contains("无需") -> "无需额外配置，打开即用"
+                            entry.dependency.contains("无需") -> "即用"
                             else -> "依赖：${entry.dependency}"
                         },
                         style = AppType.micro,
                         color = AppPalette.textMuted,
-                        modifier = Modifier.weight(1f),
                     )
-                    if (isPinned) {
-                        Text("首页快捷", style = AppType.micro, color = AppPalette.l1Ok)
-                    }
                 }
             }
         }

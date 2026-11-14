@@ -175,6 +175,9 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    // 次级入口行需要 Cloud/Explore/Straighten/SwapHoriz 等 extended 图标（core 集不含）；
+    // R8 收缩后 release 体积仅保留实际引用项。
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
@@ -216,8 +219,12 @@ dependencies {
     // P2-1 降级语义收紧（settleStrictOnMissingNode opt-in，拒降级判 settle_degraded_refused）、
     // 自愈锚点（PlanStep.selfHeal opt-in，失败按候选锚点换锚重派 ≤3 次）、
     // Compose 采集器下沉 artifact（C1 挂起项收口，宿主投影层删除，改用 ComposeSemanticsCollector）。
-    debugImplementation("com.appdebugbridge:app-debug-bridge:0.4.9")
+    // 0.5.0：能力平面演进里程碑（Expand-Contract，存量宿主零改动升级）——敏感参数留痕掩码
+    //（argsSpec sensitive）、新增可选注入端口 nodeMatcher/overlayStackProvider/conditionsProvider
+    //（宿主未接线则行为不变）、能力图声明扩展（opensOverlayNodeId / POP 关闭边）。
+    debugImplementation("com.appdebugbridge:app-debug-bridge:0.5.0")
     // Compose 采集器下沉（debug-only，api(:library) 自动带上本体依赖）
+    // 0.5.0 轮未变（采集器无改动，其 POM 传递解析本体 0.5.0）
     debugImplementation("com.appdebugbridge:app-debug-bridge-compose:0.4.9")
 }
 

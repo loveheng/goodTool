@@ -43,8 +43,11 @@ import kotlin.math.cos
 import kotlin.math.PI
 import kotlin.math.pow
 
-/** 路线折线颜色（信息蓝；透明度由绘制层承担，不占主题 token）。 */
-private val ROUTE_LINE_COLOR = Color.argb(235, 30, 136, 229)
+/** 路线折线颜色（信息蓝；色源收编 AppPalette.mapRouteBlue token，透明度由绘制层承担）。 */
+private val ROUTE_RGB = AppPalette.mapRouteBlue.let {
+    Triple((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+}
+private val ROUTE_LINE_COLOR = Color.argb(235, ROUTE_RGB.first, ROUTE_RGB.second, ROUTE_RGB.third)
 
 /** 蓝点呼吸光圈基色（同信息蓝族）：透明度随相位变化，半径随相位胀缩。 */
 private const val RING_RGB = (30 shl 16) or (136 shl 8) or 229
@@ -108,6 +111,9 @@ fun AmapMapCanvas(
         // Lite 版 MapView 无同步 getMap()，只有 getMapAsyn 回调——就绪后才置 amap 并挂监听。
         mapView.getMapAsyn { ready ->
             amap = ready
+            // 夜间地图样式（2026-11-14 经典化裁决）：app 锁暗色主题，浅色瓦片与 UI 割裂——
+            // MAP_TYPE_NIGHT 从瓦片层根上转暗， GeoScreen 的暗色蒙层随之减压（22%→10%）。
+            ready.mapType = AMap.MAP_TYPE_NIGHT
             // 旋转手势开启（基线 InteractionOptions.rotate 对齐）；bearing 回报驱动指北针。
             ready.uiSettings.isRotateGesturesEnabled = true
             ready.setOnMapClickListener { point ->
@@ -162,7 +168,7 @@ fun AmapMapCanvas(
                     .center(LatLng(myLocation.lat, myLocation.lng))
                     .radius(80.0)
                     .strokeWidth(6f)
-                    .strokeColor(Color.argb(90, 30, 136, 229))
+                    .strokeColor(Color.argb(90, ROUTE_RGB.first, ROUTE_RGB.second, ROUTE_RGB.third))
                     .fillColor(Color.TRANSPARENT),
             )
         } else {
@@ -189,7 +195,7 @@ fun AmapMapCanvas(
             val mpp = 156543.03392 * cos(loc.lat * PI / 180.0) / 2.0.pow(cameraZoom.toDouble())
             breathCircle?.apply {
                 radius = 40.0 * (0.6 + 0.8 * v) * mpp
-                strokeColor = Color.argb((90 * (1f - v) + 20).toInt(), 30, 136, 229)
+                strokeColor = Color.argb((90 * (1f - v) + 20).toInt(), ROUTE_RGB.first, ROUTE_RGB.second, ROUTE_RGB.third)
             }
             withFrameNanos { }
         }

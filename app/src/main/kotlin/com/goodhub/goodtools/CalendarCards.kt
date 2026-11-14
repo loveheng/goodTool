@@ -67,9 +67,8 @@ fun DayCellView(
     val alpha = if (cell.isCurrentMonth) 1f else 0.4f
     val dayColor = when {
         selected -> AppPalette.onStatus
-        cell.kind == DayKind.holiday -> AppPalette.l2Accent
-        cell.kind == DayKind.workday -> AppPalette.l1Info
-        // 有事件日号变深通道（对齐旧版）：有日程/标记的日子用正常前景色。
+        // 休/班信息由副行文字通道承载（subText/subColor），日号不再按 kind 变橙/青
+        // ——单格色彩通道收敛为：日号（前景）+ 副行（休/班语义）+ 密度点（中性）+ 选中/今天。
         densityLevel > 0 && cell.isCurrentMonth -> AppPalette.onSurface
         else -> AppPalette.onSurface.copy(alpha = alpha)
     }
@@ -168,10 +167,7 @@ fun DayCellView(
                     Box(
                         Modifier
                             .size(AppDimens.space4)
-                            .background(
-                                if (cell.isWorkday) AppPalette.l1Info else AppPalette.l2Accent,
-                                CircleShape,
-                            ),
+                            .background(AppPalette.onSurfaceVariant, CircleShape),
                     )
                 }
             }
@@ -303,13 +299,6 @@ fun CalendarSnapshotCard(
                 for (warning in view.warnings) {
                     Text("告警：$warning", style = AppType.micro, color = AppPalette.l2Warn)
                 }
-                // U12a：脱敏说明降级为面板内一行——事件仅展示标题/时间/来源，
-                // 敏感字段（电话/邮箱/住址）按「日程敏感字段过滤」设置脱敏，不在此透露。
-                Text(
-                    "事件仅展示标题/时间/来源；敏感字段按设置脱敏",
-                    style = AppType.micro,
-                    color = AppPalette.textMuted,
-                )
             }
         }
     }

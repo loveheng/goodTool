@@ -59,12 +59,12 @@ private fun CredentialState(mask: String?) {
 }
 
 @Composable
-fun AmapCard(port: SettingsPort, snapshot: UserSettingsSnapshot, onWriteThen: WriteWithResult) {
+private fun AmapSection(port: SettingsPort, snapshot: UserSettingsSnapshot, onWriteThen: WriteWithResult) {
     var amapKey by remember { mutableStateOf("") }
     var amapSecret by remember { mutableStateOf("") }
     val mask = snapshot.credentialMasked[SettingsKeys.amapWebKey]
 
-    SectionCard(title = "地图厂商 API Key") {
+    Column {
         CredentialState(mask)
         Text("凭证只回显掩码尾号，明文经系统安全存储，不落普通设置。", style = AppType.micro, color = AppPalette.textMuted)
         Spacer(Modifier.height(AppDimens.space8))
@@ -101,11 +101,11 @@ fun AmapCard(port: SettingsPort, snapshot: UserSettingsSnapshot, onWriteThen: Wr
 }
 
 @Composable
-fun QweatherKeyCard(port: SettingsPort, snapshot: UserSettingsSnapshot, onWriteThen: WriteWithResult) {
+private fun QweatherKeySection(port: SettingsPort, snapshot: UserSettingsSnapshot, onWriteThen: WriteWithResult) {
     var apiKey by remember { mutableStateOf("") }
     val mask = snapshot.credentialMasked[SettingsKeys.qweatherKey]
 
-    SectionCard(title = "天气 API Key") {
+    Column {
         CredentialState(mask)
         if (BuildConfig.QWEATHER_DEFAULT_PROJECT_ID.isNotBlank()) {
             Text(
@@ -134,10 +134,10 @@ fun QweatherKeyCard(port: SettingsPort, snapshot: UserSettingsSnapshot, onWriteT
 }
 
 @Composable
-fun QweatherHostCard(port: SettingsPort, snapshot: UserSettingsSnapshot, onWrite: Write) {
+private fun QweatherHostSection(port: SettingsPort, snapshot: UserSettingsSnapshot, onWrite: Write) {
     var host by remember { mutableStateOf(snapshot.plainValues[SettingsKeys.qweatherHost] ?: "") }
 
-    SectionCard(title = "天气数据主机（2024 起必填）") {
+    Column {
         // 「当前」读实际生效值（snapshot），非输入框状态：写入失败时不会假装已生效。
         Text(
             "当前：${snapshot.plainValues[SettingsKeys.qweatherHost]?.takeIf { it.isNotBlank() } ?: "未配置"}",
@@ -161,6 +161,26 @@ fun QweatherHostCard(port: SettingsPort, snapshot: UserSettingsSnapshot, onWrite
             val value = host
             onWrite({ port.setQweatherHost(value) })
         }) { Text("保存") }
+    }
+}
+
+/** 服务凭证卡：地图/天气三组同构凭证收敛单卡（分组小标 + hairline 分组），替代三张散卡。 */
+@Composable
+fun ServiceCredentialsCard(
+    port: SettingsPort,
+    snapshot: UserSettingsSnapshot,
+    onWriteThen: WriteWithResult,
+    onWrite: Write,
+) {
+    SectionCard(title = "服务凭证") {
+        Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+            Text("地图 · 高德", style = AppType.listItem, color = AppPalette.onSurface)
+            AmapSection(port, snapshot, onWriteThen)
+            AppDivider(modifier = Modifier.padding(vertical = AppDimens.space4))
+            Text("天气 · 和风", style = AppType.listItem, color = AppPalette.onSurface)
+            QweatherKeySection(port, snapshot, onWriteThen)
+            QweatherHostSection(port, snapshot, onWrite)
+        }
     }
 }
 
@@ -301,7 +321,9 @@ fun IcsFeedsCard(port: SettingsPort) {
             if (feeds.isEmpty()) {
                 Text("尚未订阅任何 ICS 源", style = AppType.compact, color = AppPalette.textMuted)
             }
-            for (feed in feeds) {
+            feeds.forEachIndexed { feedIdx, feed ->
+                // 多源时 feed 块之间加 hairline（§4.0 分隔体系：行组靠线不靠空隙猜）。
+                if (feedIdx > 0) AppDivider(modifier = Modifier.padding(vertical = AppDimens.space4))
                 val busy = busyId == feed.id
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -321,7 +343,7 @@ fun IcsFeedsCard(port: SettingsPort) {
                     if (busy) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(AppDimens.space14),
-                            strokeWidth = 2.dp,
+                            strokeWidth = AppDimens.space2,
                         )
                     }
                 }

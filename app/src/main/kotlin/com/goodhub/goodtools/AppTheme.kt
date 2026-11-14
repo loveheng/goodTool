@@ -34,6 +34,8 @@ object AppPalette {
     val terminalMuted = Color(0xFF6B7280)
     val hairline = Color(0xFF343436)
     val codeBg = Color(0xFF2A2A2D)
+    // 地图专属：路线/蓝点在暗色瓦片上的独立蓝（与 l1Info 分档，瓦片语境下 cyan 偏灰）。
+    val mapRouteBlue = Color(0xFF1E88E5)
 }
 
 /**
@@ -64,6 +66,8 @@ object AppDimens {
     val space44 = 44.dp
     val space48 = 48.dp
     val space52 = 52.dp
+    /** 账本行最小触控高度（安静纸面 spec §3.1 密度条款）：56dp 达标 Material 触控目标。 */
+    val space56 = 56.dp
     val space60 = 60.dp
     val space72 = 72.dp
     val space84 = 84.dp
@@ -75,7 +79,10 @@ object AppDimens {
     val space180 = 180.dp
     val space190 = 190.dp
     val space200 = 200.dp
+    val space220 = 220.dp
     val space260 = 260.dp
+    /** 区块缩进（草稿台 2026-11-14）：结果行/错误行对齐输入起点 = 侧条2+序号28+间隙8。 */
+    val space38 = 38.dp
     val space300 = 300.dp
     val space380 = 380.dp
     val space420 = 420.dp
@@ -140,12 +147,22 @@ object AppType {
     private val mono = FontFamily.Monospace
 
     val titleLarge = TextStyle(fontFamily = reading, fontSize = 20.sp, fontWeight = FontWeight.W600, lineHeight = 26.sp)
+    /** 英雄温度（天气卡大字号，2026-11-14 经典化裁决）：细字重 48sp 主角轨，仅温度数值使用。 */
+    val heroTemp = TextStyle(fontFamily = reading, fontSize = 48.sp, fontWeight = FontWeight.W300, lineHeight = 52.sp)
     val titleMedium = TextStyle(fontFamily = reading, fontSize = 17.sp, fontWeight = FontWeight.W600, lineHeight = 23.sp)
     val titleSmall = TextStyle(fontFamily = reading, fontSize = 15.sp, fontWeight = FontWeight.W500, lineHeight = 21.sp)
     val body = TextStyle(fontFamily = reading, fontSize = 15.sp, fontWeight = FontWeight.W400, lineHeight = 22.5.sp)
     val listItem = TextStyle(fontFamily = reading, fontSize = 14.sp, fontWeight = FontWeight.W400, lineHeight = 21.sp)
     val compact = TextStyle(fontFamily = reading, fontSize = 14.sp, fontWeight = FontWeight.W500, lineHeight = 17.5.sp)
     val telemetry = TextStyle(fontFamily = mono, fontSize = 12.sp, fontWeight = FontWeight.W400, lineHeight = 16.2.sp)
+    /** 结果主角轨（草稿台 2026-11-14 经典化裁决）：等宽保数值语义，20sp 加粗升主角，仅计算结果使用。 */
+    val resultValue = TextStyle(fontFamily = mono, fontSize = 20.sp, fontWeight = FontWeight.W500, lineHeight = 25.sp)
+    /** 区块输入轨（草稿台大区块裁决 2026-11-14）：18sp 常规字重，块内表达式主角。 */
+    val blockInput = TextStyle(fontFamily = reading, fontSize = 18.sp, fontWeight = FontWeight.W400, lineHeight = 26.sp)
+    /** 工作页输入（安静纸面 spec §2）：22sp，全屏编辑器的表达式主角。 */
+    val workInput = TextStyle(fontFamily = reading, fontSize = 22.sp, fontWeight = FontWeight.W400, lineHeight = 30.sp)
+    /** 结果英雄轨（安静纸面 spec §2）：28sp 等宽，工作页结果行专用。 */
+    val resultHero = TextStyle(fontFamily = mono, fontSize = 28.sp, fontWeight = FontWeight.W500, lineHeight = 34.sp)
     val telemetryDense = TextStyle(fontFamily = mono, fontSize = 11.sp, fontWeight = FontWeight.W400, lineHeight = 14.3.sp)
     val micro = TextStyle(fontFamily = mono, fontSize = 10.5.sp, fontWeight = FontWeight.W500, lineHeight = 13.1.sp)
     val dayNumber = TextStyle(fontFamily = reading, fontSize = 22.sp, fontWeight = FontWeight.W600, lineHeight = 27.5.sp)

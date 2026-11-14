@@ -2,6 +2,7 @@
 // 面板外层已承载卡片，内部只用标题 + 分隔线，避免双层边框。
 package com.goodhub.goodtools
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,9 +11,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -40,28 +50,18 @@ private val ROUTE_MODES = listOf("步行" to "walking", "骑行" to "cycling", "
 
 @Composable
 fun GeoSearchCard(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSearch: () -> Unit,
     view: GeoSearchView?,
     loading: Boolean,
     onPick: (PlaceView) -> Unit,
     onPickAsOrigin: (PlaceView) -> Unit,
     onPickAsDestination: (PlaceView) -> Unit,
+    /** 到这里（安静纸面 spec §5 搜索直通路线）：终点=结果地，起点=我的位置兜底，直接规划。 */
+    onGoHere: (PlaceView) -> Unit = {},
+    /** 收藏此地点（B 方案快照来源一）：预填名称/地址/坐标，切收藏 tab。 */
+    onFavorite: (PlaceView) -> Unit = {},
 ) {
+    // 搜索输入已上收为面板门面（spec §5：门面即真搜索框），本卡只承载结果列表。
     Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-        Text("搜索地点", style = AppType.titleSmall, color = AppPalette.onSurface)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                label = { Text("地点 / 地址") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(AppDimens.space8))
-            Button(onClick = onSearch) { Text("搜索") }
-        }
         if (loading) {
             LoadingLine("搜索中…")
         } else if (view == null) {
@@ -82,11 +82,18 @@ fun GeoSearchCard(
                     if (address != null) {
                         Text(address, style = AppType.micro, color = AppPalette.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    TelemetryText(place.formatted, color = AppPalette.dataRef)
-                    Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space4)) {
-                        TextButton(onClick = { onPick(place) }) { Text("设为选点") }
-                        TextButton(onClick = { onPickAsOrigin(place) }) { Text("设起点") }
-                        TextButton(onClick = { onPickAsDestination(place) }) { Text("设终点") }
+                    // 坐标行退役（用户裁决「人类用户看不懂坐标」）：名称 + 地址即人类可读定位。
+                    // 动作平铺（用户裁决）：MoreVert 溢出菜单退役——动作与结果行平铺直读，
+                    // 免开菜单的点击税；横滑兜底窄屏。
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    ) {
+                        TextButton(onClick = { onGoHere(place) }) { Text("到这里", color = AppPalette.l1Info) }
+                        TextButton(onClick = { onFavorite(place) }) { Text("收藏") }
+                        TextButton(onClick = { onPick(place) }) { Text("选点") }
+                        TextButton(onClick = { onPickAsOrigin(place) }) { Text("起点") }
+                        TextButton(onClick = { onPickAsDestination(place) }) { Text("终点") }
                     }
                 }
                 AppDivider()
@@ -109,7 +116,6 @@ fun GeoRouteCard(
     view: RouteView?,
     loading: Boolean,
     onPlan: () -> Unit,
-    onUseMyLocation: () -> Unit = {},
     onClearOrigin: () -> Unit = {},
     onClearDestination: () -> Unit = {},
     onPickMode: () -> Unit = {},
@@ -117,25 +123,34 @@ fun GeoRouteCard(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
         Text("路线规划", style = AppType.titleSmall, color = AppPalette.onSurface)
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("起点：${origin?.name ?: "未选"}", style = AppType.compact, color = AppPalette.onSurface, modifier = Modifier.weight(1f))
+        // 功能代替按钮（安静纸面 spec §5）：行即入口——点击行进入对应选点模式，
+        // 已选时行尾 ✕ 清除；「点地图设起点/终点」文字钮退役。
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = "点地图设起点") { onPickMode() },
+        ) {
+            Text("起点：${origin?.name ?: "点地图选"}", style = AppType.compact, color = AppPalette.onSurface, modifier = Modifier.weight(1f))
             if (origin != null) {
-                TextButton(onClick = onClearOrigin) { Text("清除起点", style = AppType.micro, color = AppPalette.textMuted) }
+                Icon(Icons.Filled.Close, contentDescription = "清除起点", tint = AppPalette.textMuted, modifier = Modifier.size(AppDimens.space20).clickable(onClickLabel = "清除起点") { onClearOrigin() })
             } else {
-                TextButton(onClick = onPickMode) { Text("点地图设起点", style = AppType.micro, color = AppPalette.l1Info) }
+                Icon(Icons.Filled.Place, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space20))
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("终点：${destination?.name ?: "未选"}", style = AppType.compact, color = AppPalette.onSurface, modifier = Modifier.weight(1f))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = "点地图设终点") { onPickModeDestination() },
+        ) {
+            Text("终点：${destination?.name ?: "点地图选"}", style = AppType.compact, color = AppPalette.onSurface, modifier = Modifier.weight(1f))
             if (destination != null) {
-                TextButton(onClick = onClearDestination) { Text("清除终点", style = AppType.micro, color = AppPalette.textMuted) }
+                Icon(Icons.Filled.Close, contentDescription = "清除终点", tint = AppPalette.textMuted, modifier = Modifier.size(AppDimens.space20).clickable(onClickLabel = "清除终点") { onClearDestination() })
             } else {
-                TextButton(onClick = onPickModeDestination) { Text("点地图设终点", style = AppType.micro, color = AppPalette.l1Info) }
+                Icon(Icons.Filled.Place, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space20))
             }
         }
-        // 默认起点 = 当前位置：路线规划自动以定位结果兜底；路线段另给「当前位置」快捷
-        // chip 显式设定（对齐 geo.md「默认起点 = 当前位置」口径）。
-        TextButton(onClick = onUseMyLocation) { Text("使用当前位置作为起点") }
         Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8), modifier = Modifier.fillMaxWidth()) {
             for ((label, key) in ROUTE_MODES) {
                 OutlinedButton(onClick = { onModeChange(key) }, modifier = Modifier.weight(1f)) {
@@ -156,13 +171,16 @@ fun GeoRouteCard(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Button(onClick = onPlan) { Text("规划路线") }
+        // 网络动作显式触发（安静纸面 spec §5）：两端齐才可规划，未齐按钮文案自带原因。
+        Button(onClick = onPlan, enabled = origin != null && destination != null, modifier = Modifier.fillMaxWidth()) {
+            Text(if (origin == null) "先选起点" else if (destination == null) "再选终点" else "规划路线")
+        }
         if (loading) {
             LoadingLine("规划中…")
         } else if (view != null && !view.ok) {
             ErrorLine(view.errorCode ?: "ERROR", view.message)
         } else if (view != null) {
-            TelemetryText("${view.mode ?: mode} · ${view.durationText} · ${view.distanceText}", color = AppPalette.l1Ok)
+            TelemetryText("${view.mode ?: mode} · ${view.durationText} · ${view.distanceText}")
             val taxi = view.taxiCost
             if (taxi != null) TelemetryText("打车约 ¥$taxi")
             val steps = view.steps.take(12)
@@ -202,9 +220,7 @@ fun GeoMeasureCard(
             color = AppPalette.textMuted,
         )
         TelemetryText("打点进度：${points.size}/2", color = AppPalette.dataRef)
-        points.forEachIndexed { index, point ->
-            TelemetryText("点${index + 1}：%.6f, %.6f".format(point.lat, point.lng), color = AppPalette.dataRef)
-        }
+        // 打点坐标行退役（人类用户看不懂坐标）：进度 + 距离结果即全部信息。
         Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
             Button(onClick = onTogglePick, modifier = Modifier.weight(1f)) {
                 Text(if (pickActive) "取消打点" else "激活打点")
@@ -214,71 +230,7 @@ fun GeoMeasureCard(
         if (view != null && !view.ok) {
             ErrorLine(view.errorCode ?: "ERROR", view.message)
         } else if (view != null) {
-            TelemetryText(view.distanceText, color = AppPalette.l1Ok)
-        }
-    }
-}
-
-@Composable
-fun GeoConvertCard(
-    lat: String,
-    lng: String,
-    onConvert: (Double, Double) -> Unit,
-    view: GeoView?,
-) {
-    // 独立输入控制器（对齐旧版 _lat/_lng 独立 TextFieldController）：纠偏输入
-    // 不回写画布选点，避免「输纠偏坐标把地图拖走」的耦合。
-    var latText by remember { mutableStateOf(lat) }
-    var lngText by remember { mutableStateOf(lng) }
-    var inputError by remember { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-        Text("坐标纠偏", style = AppType.titleSmall, color = AppPalette.onSurface)
-        Text("输入 WGS-84 坐标，同屏查看三坐标系结果（无需 Key 与权限）", style = AppType.micro, color = AppPalette.textMuted)
-        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-            OutlinedTextField(
-                value = latText,
-                onValueChange = { latText = it },
-                label = { Text("纬度") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = lngText,
-                onValueChange = { lngText = it },
-                label = { Text("经度") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Button(onClick = {
-            val latValue = latText.toDoubleOrNull()
-            val lngValue = lngText.toDoubleOrNull()
-            if (latValue != null && lngValue != null) {
-                inputError = null
-                onConvert(latValue, lngValue)
-            } else {
-                inputError = "请输入合法的经纬度数字（纬度 -90~90，经度 -180~180）"
-            }
-        }) { Text("换算") }
-        inputError?.let {
-            Text(it, style = AppType.compact, color = AppPalette.danger)
-        }
-        if (view != null && !view.ok) {
-            ErrorLine(view.errorCode ?: "ERROR", view.message)
-        } else if (view != null) {
-            for (point in view.points) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        point.label,
-                        style = AppType.compact,
-                        color = AppPalette.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TelemetryText(point.formatted, color = AppPalette.dataRef)
-                }
-            }
-        } else {
-            EmptyState("WGS84 → GCJ02 → BD09", "纯内核换算，零出网")
+            TelemetryText(view.distanceText)
         }
     }
 }
@@ -288,18 +240,23 @@ fun GeoFavoriteCard(
     favorites: List<FavoritePlaceView>,
     lat: String,
     lng: String,
+    /** 收藏快照（B 方案）：草稿一旦成立不被后续点选覆盖——所见即所存。 */
+    draft: PlaceView?,
+    /** 快照来源："search" / "map"。 */
+    draftSource: String?,
+    /** 收藏当前选点（对图上 marker 做快照；重复点击=用最新选点重取）。 */
+    onUseCurrentPick: () -> Unit,
     onAdd: (String, Double, Double, String?) -> Unit,
     onDelete: (String) -> Unit,
     onPick: (PlaceView) -> Unit,
     onOrigin: (PlaceView) -> Unit,
     onDestination: (PlaceView) -> Unit,
-    onFillCurrentLocation: () -> Unit = {},
 ) {
     var name by remember { mutableStateOf("") }
-    var favLat by remember { mutableStateOf(lat) }
-    var favLng by remember { mutableStateOf(lng) }
     var folder by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // 快照成立时预填名称（搜索来源带地点名；地图选点留空待命名）。
+    LaunchedEffect(draft) { name = draft?.name.orEmpty() }
     val groups = groupFavoritesByFolder(favorites)
     val existingFolders = favorites.map { it.folder }.filter { it.isNotBlank() }.distinct()
     // 删除两段确认：首击进入待确认态（3 秒未确认自动复位），再击才真正删除——
@@ -326,56 +283,67 @@ fun GeoFavoriteCard(
                 for (place in group.places) {
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space4)) {
                         Text(place.name, style = AppType.listItem, color = AppPalette.onSurface)
-                        TelemetryText(place.formatted, color = AppPalette.dataRef)
-                        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space4)) {
-                            TextButton(onClick = { onPick(place.toPlaceView()) }) { Text("选点") }
-                            TextButton(onClick = { onOrigin(place.toPlaceView()) }) { Text("起点") }
-                            TextButton(onClick = { onDestination(place.toPlaceView()) }) { Text("终点") }
-                            val confirming = pendingDeleteId == place.id
+                        // 坐标遥测退役（人类用户看不懂坐标）：有地址显地址，无则只留名称。
+                    // 按钮收敛：行内主操作「选点」+ 删除两段式确认；起点/终点收进溢出菜单。
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppDimens.space4)) {
+                        TextButton(onClick = { onPick(place.toPlaceView()) }) { Text("选点") }
+                        val confirming = pendingDeleteId == place.id
+                        if (confirming) {
                             TextButton(onClick = {
-                                if (confirming) {
-                                    pendingDeleteId = null
-                                    onDelete(place.id)
-                                } else {
-                                    pendingDeleteId = place.id
-                                }
+                                pendingDeleteId = null
+                                onDelete(place.id)
                             }) {
-                                Text(
-                                    if (confirming) "确认删除？" else "删除",
-                                    color = if (confirming) AppPalette.danger else AppPalette.textMuted,
+                                Text("确认删除？", color = AppPalette.danger)
+                            }
+                        } else {
+                            var favMenu by remember(place.id) { mutableStateOf(false) }
+                            IconButton(onClick = { favMenu = true }, modifier = Modifier.size(AppDimens.space28)) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "更多操作（设起点/设终点/删除）", tint = AppPalette.textMuted)
+                            }
+                            DropdownMenu(expanded = favMenu, onDismissRequest = { favMenu = false }) {
+                                DropdownMenuItem(text = { Text("设为起点") }, onClick = { favMenu = false; onOrigin(place.toPlaceView()) })
+                                DropdownMenuItem(text = { Text("设为终点") }, onClick = { favMenu = false; onDestination(place.toPlaceView()) })
+                                DropdownMenuItem(
+                                    text = { Text("删除", color = AppPalette.danger) },
+                                    onClick = { favMenu = false; pendingDeleteId = place.id },
                                 )
                             }
                         }
+                    }
                     }
                     AppDivider()
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-            OutlinedTextField(
-                value = favLat,
-                onValueChange = { favLat = it },
-                label = { Text("纬度") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = favLng,
-                onValueChange = { favLng = it },
-                label = { Text("经度") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
+        // B 方案快照模型：草稿一旦成立不被后续点选覆盖（所见即所存）。
+        when {
+            draft != null -> {
+                // 来源行：保存前一眼确认存的是哪。
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (draftSource == "search") "来自：搜索 · ${draft.name.ifBlank { "未命名地点" }}" else "来自：地图选点",
+                        style = AppType.micro,
+                        color = AppPalette.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // 重取 = 用最新选点覆盖快照（「收藏当前选点」动作本身）。
+                    TextButton(onClick = onUseCurrentPick) { Text("重取当前选点", style = AppType.micro, color = AppPalette.l1Info) }
+                }
+            }
+            else -> {
+                // 尚无快照：对图上 marker 一键快照；或从搜索结果菜单「收藏此地点」。
+                OutlinedButton(onClick = onUseCurrentPick, enabled = lat.toDoubleOrNull() != null && lng.toDoubleOrNull() != null, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (lat.toDoubleOrNull() != null) "收藏当前选点" else "先点地图选点，再收藏")
+                }
+                Text("也可在搜索结果菜单选「收藏此地点」", style = AppType.micro, color = AppPalette.textMuted)
+            }
         }
-        TextButton(onClick = {
-            onFillCurrentLocation()
-            favLat = lat
-            favLng = lng
-        }) { Text("填入当前位置", color = AppPalette.l1Info) }
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("收藏名称") },
+            label = { Text(if (draftSource == "map") "收藏名称（默认「地图选点」，可改名）" else "收藏名称") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -396,17 +364,21 @@ fun GeoFavoriteCard(
         val currentError = error
         if (currentError != null) Text(currentError, style = AppType.compact, color = AppPalette.danger)
         Button(onClick = {
-            val latValue = favLat.toDoubleOrNull()
-            val lngValue = favLng.toDoubleOrNull()
-            if (name.isBlank() || latValue == null || lngValue == null) {
-                error = "请填写名称与合法坐标"
+            val latValue = draft?.lat ?: lat.toDoubleOrNull()
+            val lngValue = draft?.lng ?: lng.toDoubleOrNull()
+            if (latValue == null || lngValue == null) {
+                error = "还没有收藏点：点地图选点，或从搜索结果菜单收藏"
             } else {
                 error = null
-                onAdd(name.trim(), latValue, lngValue, folder.trim().takeIf { it.isNotEmpty() })
-                // 成功后清名称/坐标但保留收藏夹（连续录入同夹，对齐旧版 _addFavorite）。
-                name = ""
-                favLat = ""
-                favLng = ""
+                // 名称兜底：地图选点快照无名称时用「地图选点」，不阻塞保存。
+                val finalName = name.trim().ifBlank { if (draftSource == "map") "地图选点" else "" }
+                if (finalName.isBlank()) {
+                    error = "请填写名称"
+                } else {
+                    onAdd(finalName, latValue, lngValue, folder.trim().takeIf { it.isNotEmpty() })
+                    // 成功后清名称但保留收藏夹（连续录入同夹，对齐旧版 _addFavorite）。
+                    name = ""
+                }
             }
         }) { Text("添加收藏") }
     }
@@ -418,70 +390,3 @@ private fun FavoritePlaceView.toPlaceView(): PlaceView = PlaceView(
     lng = lng,
     address = address,
 )
-
-@Composable
-fun GeoWeatherCard(
-    lat: String,
-    lng: String,
-    view: CitySearchView?,
-    loading: Boolean,
-    onLookup: (Double, Double) -> Unit,
-    onAdd: (WeatherCityOptionView) -> Unit,
-    pickActive: Boolean = false,
-    onTogglePick: () -> Unit = {},
-) {
-    val latValue = lat.toDoubleOrNull()
-    val lngValue = lng.toDoubleOrNull()
-    var lookupError by remember { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-        Text("选点加城市", style = AppType.titleSmall, color = AppPalette.onSurface)
-        Text(
-            "按当前选点坐标反查行政区，加入天气城市列表（与天气页同库）",
-            style = AppType.micro,
-            color = AppPalette.textMuted,
-        )
-        TelemetryText("$lat, $lng", color = AppPalette.dataRef)
-        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-            Button(onClick = onTogglePick, modifier = Modifier.weight(1f)) {
-                Text(if (pickActive) "取消选点" else "激活地图选点")
-            }
-            Button(onClick = {
-                if (latValue != null && lngValue != null) {
-                    lookupError = null
-                    onLookup(latValue, lngValue)
-                } else {
-                    lookupError = "当前选点坐标无效，重新选点后再反查"
-                }
-            }, modifier = Modifier.weight(1f)) { Text("反查所在城市") }
-        }
-        lookupError?.let {
-            Text(it, style = AppType.compact, color = AppPalette.danger)
-        }
-        when {
-            loading -> LoadingLine("反查中…")
-            view == null -> EmptyState("点击反查获取候选城市")
-            !view.ok -> ErrorLine(
-                code = view.errorCode ?: "ERROR",
-                message = view.message,
-                suggestion = view.suggestion,
-            )
-            view.options.isEmpty() -> Text(
-                "该坐标无匹配城市（海域或无人区），换个点试试",
-                style = AppType.compact,
-                color = AppPalette.textMuted,
-            )
-            else -> for (option in view.options) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        option.name,
-                        style = AppType.compact,
-                        color = AppPalette.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { onAdd(option) }) { Text("添加") }
-                }
-                AppDivider()
-            }
-        }
-    }
-}
