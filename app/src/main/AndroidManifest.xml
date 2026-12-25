@@ -3,6 +3,9 @@
 
     <!-- 高德 REST / 和风 / ICS 订阅出网（:core 的 pure JVM HTTP 源）。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 高德 SDK 内部网络状态检查（NetworkState.getActiveNetworkInfo）：缺失时
+         SecurityException 进 System.err，瓦片/定位链路异常退化为不可用。 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- 前台服务保活（Android 14 需类型权限 + foregroundServiceType）。
          S0-3：dataSync 在 Android 15 有 6h/24h 配额，换 specialUse（带 subtype 说明），
          避免宿主随调随起被系统回收；需 FOREGROUND_SERVICE_SPECIAL_USE 权限。 -->
@@ -12,6 +15,11 @@
     <!-- 定位平台源（FusedLocation）：缺权限 fail-closed 返 null，不伪造坐标。 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- 照片层（geo 照片上地图）：读取图库照片的拍摄 GPS 与缩略图；拒绝 = 照片层不显示（fail-closed）。 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <!-- 轨迹录制前台服务（geo S2）：定位类型 FGS 在 Android 14 需专用类型权限。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <!-- 系统日历平台源（CalendarContract.Instances）：缺权限 fail-closed 出 warnings。 -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
     <!-- R2 自更新：PackageInstaller 会话通道需要「安装未知应用」授权（运行时引导）。 -->
@@ -58,6 +66,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="运行本地 MCP 服务端，供宿主 goodHub 经 Binder 拉起常驻工具面" />
         </service>
+
+        <!-- 轨迹采集前台服务（geo S2）：location 类型 FGS，采样间隔 5s/5m 自适应。 -->
+        <service
+            android:name=".TrackRecordingService"
+            android:foregroundServiceType="location"
+            android:exported="false"/>
 
         <service
             android:name=".McpBinderService"

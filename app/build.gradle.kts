@@ -64,6 +64,9 @@ fun envDefault(property: String, envKey: String): String =
 fun buildConfigLiteral(value: String): String = value.replace("\\", "\\\\").replace("\"", "\\\"")
 
 val amapDefaultKey = envDefault("amapDefaultKey", "AMAP_DEFAULT_KEY")
+// 3dmap 版本可覆盖（模拟器轮次换低版本 aar：-Pamap3dmapVersion=10.0.600）；
+// 默认 11.3.300 = 16KB 页适配版（真机基线），低版本仅用于模拟器调试。
+val amap3dmapVersion = (project.findProperty("amap3dmapVersion") as? String) ?: "11.3.300"
 val amapNativeKey = envDefault("amapNativeKey", "AMAP_NATIVE_KEY")
 val qweatherDefaultHost = envDefault("qweatherDefaultHost", "QWEATHER_DEFAULT_HOST")
 val qweatherDefaultKey = envDefault("qweatherDefaultKey", "QWEATHER_DEFAULT_KEY")
@@ -160,16 +163,26 @@ dependencies {
 
     // goodhub 本地 Binder 插件 SDK（GoodHubPluginService + IMcpCallback 契约）。
     // 版本与生产壳 android/app/build.gradle.kts 对齐；本机消费路径见根 build.gradle.kts。
-    implementation("com.zzh.goodhub.mcp:goodhub-mcp-plugin-core:0.6.0")
+    implementation("com.zzh.goodhub.mcp:goodhub-mcp-plugin-core:0.6.1")
 
     // FusedLocationProviderClient（定位平台源）；版本与生产壳 geolocator 的 GMS
     // 依赖缓存对齐，本机已缓存 21.2.0 及其传递依赖。
     implementation("com.google.android.gms:play-services-location:21.2.0")
 
-    // 高德原生三合一 AAR 离线件（Lite3dMap 1.2.0 + AMapSearch 9.8.1 + AMapLocation
-    // 11.3.101，官方 Lite 打包）。运行时鉴权仍需 Native Key（manifest meta-data，
-    // 见 .env 的 AMAP_NATIVE_KEY）；缺 Key 时 SDK 初始化失败由调用方 fail-closed。
-    implementation(files("libs/Lite3dMap_1.2.0_AMapSearch_9.8.1_AMapLocation_11.3.101_20260924.aar"))
+    // 高德原生 SDK（2026-12-22 裁决：Lite3dMap 三合一离线 AAR → 完整版 Maven 三件套）。
+    // 完整版解锁 setOnPOIClickedListener（点 POI 弹收藏框预填）；Search 9.7.1 为
+    // Maven 可用最高（离线件为 9.8.1，逆地理 API 兼容已编译验证）；Location 与
+    // 离线件同版。运行时鉴权仍需 Native Key（manifest meta-data，见 .env 的
+    // AMAP_NATIVE_KEY）；缺 Key 时 SDK 初始化失败由调用方 fail-closed。
+    // 16KB 页适配（2026-12-25）：9.8.3 的 libAMapSDK_MAP so 为 4KB 对齐，真机告警；
+    // 升官网三件套合并 AAR 11.3.300（arm64 so 已 16KB 对齐，含 map+search+location 全部类），
+    // search 9.7.1 依赖随之移除（类已并入合并包，防双源冲突）。
+    implementation("com.amap.api:3dmap:$amap3dmapVersion")
+    // 低版本（非合并包）轮次：search 类不在 3dmap 内，须补回 search 依赖
+    //（location 类 3dmap 自带，禁再挂 location 包——checkDebugDuplicateClasses 冲突）。
+    if (amap3dmapVersion != "11.3.300") {
+        implementation("com.amap.api:search:9.7.1")
+    }
 
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
@@ -222,9 +235,11 @@ dependencies {
     // 0.5.0：能力平面演进里程碑（Expand-Contract，存量宿主零改动升级）——敏感参数留痕掩码
     //（argsSpec sensitive）、新增可选注入端口 nodeMatcher/overlayStackProvider/conditionsProvider
     //（宿主未接线则行为不变）、能力图声明扩展（opensOverlayNodeId / POP 关闭边）。
-    debugImplementation("com.appdebugbridge:app-debug-bridge:0.5.0")
+    // 0.5.1：自动化测试 SDK 完善项——ui_contains 加 regex 参数（spec 验收断言：坐标正则
+    // 不出现/入口文案断言），其余 0.5.0 能力平面不变。
+    debugImplementation("com.appdebugbridge:app-debug-bridge:0.5.1")
     // Compose 采集器下沉（debug-only，api(:library) 自动带上本体依赖）
-    // 0.5.0 轮未变（采集器无改动，其 POM 传递解析本体 0.5.0）
+    // 0.5.1 轮未变（采集器无改动，其 POM 传递解析本体 0.5.1）
     debugImplementation("com.appdebugbridge:app-debug-bridge-compose:0.4.9")
 }
 
