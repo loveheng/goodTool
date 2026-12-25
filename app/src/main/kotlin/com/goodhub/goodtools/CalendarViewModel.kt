@@ -8,6 +8,7 @@ import androidx.lifecycle.AbstractSavedStateViewModelFactory
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.goodhub.goodtools.core.ports.CalendarDayCell
 import com.goodhub.goodtools.core.ports.CalendarPort
 import com.goodhub.goodtools.core.ports.CalendarSnapshotPort
 import com.goodhub.goodtools.core.ports.CalendarSnapshotView
@@ -106,6 +107,26 @@ class CalendarViewModel(
 
     fun clearDensityCache() { _densityCache.value = emptyMap() }
 
+    /**
+     * 缓存窗口化裁剪（内存面上限）：以导航锚点为中心，密度缓存保留 ±30 个月
+     * （年档加载 Y:year + 月键的最大跨度），月网格保留 ±36 个月（预热窗口
+     * year 档 ±30 个月的余量）。UI 甩动到窗口边缘时缓存条目自然逐出再补，
+     * 不再有「±100 年全驻内存」的无界增长。
+     */
+    private fun trimCaches(anchorYear: Int, anchorMonth: Int) {
+        val anchor = anchorYear * 12 + (anchorMonth - 1)
+        fun within(key: String, spanMonths: Int): Boolean {
+            val t = if (key.startsWith("Y:")) {
+                key.substring(2).toIntOrNull()?.let { it * 12 + 6 } ?: return false
+            } else {
+                key.substring(0, 4).toIntOrNull()?.let { it * 12 + key.substring(5, 7).toInt() - 1 } ?: return false
+            }
+            return kotlin.math.abs(t - anchor) <= spanMonths
+        }
+        _densityCache.value = _densityCache.value.filterKeys { within(it, 30) }
+        _gridCache.value = _gridCache.value.filterKeys { within(it, 36) }
+    }
+
     /** 按当前导航档补齐缺失的密度缓存（后台读端口，结果回写缓存流）。 */
     fun loadDensities(year: Int, month: Int, mode: CalZoomMode) {
         val monthKey = "%04d-%02d".format(year, month)
@@ -126,6 +147,7 @@ class CalendarViewModel(
                 }
                 _densityCache.value = _densityCache.value + (key to loaded)
             }
+            trimCaches(handle["year"] ?: today.year, handle["month"] ?: today.monthValue)
         }
     }
 
@@ -134,6 +156,49 @@ class CalendarViewModel(
 
     fun densityOfYear(y: Int): Map<String, DayDensityView> =
         _densityCache.value["Y:$y"] ?: densityOfMonth(y, 12).filterKeys { it.startsWith("$y-") }
+
+    // —— 月网格缓存（2026-12-21 滚动流畅性修复）：42 格农历/节气/节假日逐格计算移出组合期热路径。
+    // 组合期只读本缓存；miss 同步现算一次兜底（预热窗口外快速甩动的罕见路径），常规路径由
+    // loadGrids 后台预热补齐。缓存读写全在主线程（组合期 + launch 体回写），与 densityCache 同纪律。
+    private val _gridCache = MutableStateFlow<Map<String, List<CalendarDayCell>>>(emptyMap())
+    private val gridPending = mutableSetOf<String>()
+
+    /** 月网格读取：优先缓存；miss 同步现算一次并入缓存（每会话每月份至多一次）。 */
+    fun gridOfMonth(y: Int, m: Int): List<CalendarDayCell> {
+        val key = gridKey(y, m)
+        _gridCache.value[key]?.let { return it }
+        val cells = port.monthGrid(y, m)
+        _gridCache.value = _gridCache.value + (key to cells)
+        trimCaches(handle["year"] ?: today.year, handle["month"] ?: today.monthValue)
+        return cells
+    }
+
+    /** 预热当前导航档附近的月网格窗口（后台逐月补算，条带甩动时组合期零现算）。 */
+    fun loadGrids(year: Int, month: Int, mode: CalZoomMode) {
+        val span = when (mode) {
+            CalZoomMode.month -> 12
+            CalZoomMode.year -> 30
+            CalZoomMode.yearGrid -> return
+        }
+        val targets = (-span..span).map { off ->
+            val t = year * 12 + (month - 1) + off
+            val y = Math.floorDiv(t, 12)
+            val m = Math.floorMod(t, 12) + 1
+            Triple(y, m, gridKey(y, m))
+        }.filter { (_, _, key) -> key !in _gridCache.value && key !in gridPending }
+        if (targets.isEmpty()) return
+        gridPending += targets.map { it.third }
+        viewModelScope.launch {
+            for ((y, m, key) in targets) {
+                val cells = withContext(io) { port.monthGrid(y, m) }
+                _gridCache.value = _gridCache.value + (key to cells)
+                gridPending -= key
+            }
+            trimCaches(year, month)
+        }
+    }
+
+    private fun gridKey(y: Int, m: Int) = "%04d-%02d".format(y, m)
 
     private fun rangeOf(key: String): Pair<String, String> {
         val d = if (key.startsWith("Y:")) {
