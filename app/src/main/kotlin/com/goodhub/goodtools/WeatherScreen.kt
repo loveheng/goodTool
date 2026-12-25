@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.compose.foundation.clickable
+import com.goodhub.goodtools.ui.primitives.BackCollapseExpandedBlocks
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,12 +76,18 @@ fun WeatherScreen(
 ) {
     var cities by remember { mutableStateOf(cityPort.cities()) }
     var expandedId by remember { mutableStateOf<String?>(null) }
+    // Back 优先收起展开的城市卡（2026-11-15 用户裁决，裁决原语见 AppPrimitives）。
+    BackCollapseExpandedBlocks(expandedCount = if (expandedId != null) 1 else 0) {
+        expandedId = null
+    }
     var view by remember { mutableStateOf<WeatherView?>(null) }
     var search by remember { mutableStateOf<CitySearchView?>(null) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeOk by remember { mutableStateOf(true) }
+    // 删除撤销（2026-11-15 满滑即删裁决 b）：删除成功后 5 秒内可撤销重加。
+    var undoCity by remember { mutableStateOf<WeatherCity?>(null) }
     var loading by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     // 抽屉受控升档状态提前声明：runSearch 完成回调需要引用（结果/引导渲染在
@@ -172,24 +180,35 @@ fun WeatherScreen(
     // 删除离场动画态：被删城市先留在列表播放 shrink+fade，再真正移除。
     val removing = remember { mutableStateListOf<String>() }
 
-    // 逐城摘要预热（对齐旧版 _aggregateSummaries）：列表加载后串行取 1 天摘要
-    // （300ms 步进防频控，与 Provider TTL 缓存同源），未展开卡摘要行直接消费。
+    // 逐城摘要预热（ui-rewrite §4.5 P0 并发化）：信号量上限 3 并发取 1 天摘要，
+    // 失败重试一次（600ms 退避）。出网限流由 Provider 配额护栏承担（singleflight +
+    // 300ms pacing 队列），UI 侧不再叠加 300ms 串行步进（10 城 3s+ 双重限流是白等）。
     // 失败城市单列集合：摘要行显示「获取失败」而非无解的「—℃」（避免误读为无数据）。
     val summaries = remember { mutableStateMapOf<String, WeatherView>() }
     val summaryFailed = remember { mutableStateListOf<String>() }
     LaunchedEffect(cities) {
+        val semaphore = kotlinx.coroutines.sync.Semaphore(3)
         for (city in cities) {
             if (summaries.containsKey(city.id)) continue
-            val result = withContext(Dispatchers.IO) {
-                runCatching { port.forecast(lat = city.lat, lng = city.lng, days = 1) }.getOrNull()
+            launch {
+                semaphore.withPermit {
+                    suspend fun fetch() = withContext(Dispatchers.IO) {
+                        runCatching { port.forecast(lat = city.lat, lng = city.lng, days = 1) }.getOrNull()
+                    }
+                    var result = fetch()
+                    if (result?.ok != true) {
+                        // 失败重试一次（600ms 退避）：瞬时抖动不至让摘要行终态失败。
+                        kotlinx.coroutines.delay(600)
+                        result = fetch()
+                    }
+                    if (result != null && result.ok) {
+                        summaries[city.id] = result
+                        summaryFailed.remove(city.id)
+                    } else if (!summaryFailed.contains(city.id)) {
+                        summaryFailed.add(city.id)
+                    }
+                }
             }
-            if (result != null && result.ok) {
-                summaries[city.id] = result
-                summaryFailed.remove(city.id)
-            } else if (!summaryFailed.contains(city.id)) {
-                summaryFailed.add(city.id)
-            }
-            delay(300)
         }
     }
 
@@ -197,11 +216,12 @@ fun WeatherScreen(
         if (expandedId == city.id) expandedId = null
         removing.add(city.id)
         // 乐观移除（对齐旧版 Dismissible）：滑过阈值立即删，失败经写结果回滚列表。
-        // 2026-11-14 裁决：撤销横幅退役，删除确认由壳的两段手势（露钮+点删）承担。
+        // 2026-11-15 裁决 b：壳改满滑即删后确认层换 5 秒撤销横幅（announce=false 防双横幅）。
         scope.launch {
             delay(180)
             removing.remove(city.id)
-            writeCity(successText = "已删除「${city.name}」") { cityPort.delete(city.id) }
+            writeCity(successText = null, announce = false) { cityPort.delete(city.id) }
+            undoCity = city
         }
     }
 
@@ -241,6 +261,19 @@ fun WeatherScreen(
         // 搜索条固定页头下方：原在滚动列末尾，城市多时被推到列表底、添加城市要滚到底找入口。
         // 反馈横幅单一来源（2026-11-14 裁决：撤销横幅退役，删除确认由壳的两段手势承担）。
         currentNotice?.let { FeedbackBanner(currentNotice, noticeOk) }
+        // 满滑即删配套：5 秒撤销横幅（2026-11-15 裁决 b）。
+        undoCity?.let { c ->
+            UndoNoticeBar(
+                message = "已删除「${c.name}」",
+                onUndo = {
+                    writeCity(successText = "已恢复「${c.name}」") {
+                        cityPort.add(c.name, c.lat, c.lng, c.locationId)
+                    }
+                    undoCity = null
+                },
+                onTimeout = { undoCity = null },
+            )
+        }
         if (!sheetExpanded) {
         // 常态内容区：城市列表（可滚动）——底部搜索框仅折叠态显示。
         Column(
