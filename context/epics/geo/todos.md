@@ -6,6 +6,7 @@ epic: geo
 
 # geo · 域内待办
 - [x] [2026-10-20] (功能) (层:L1) (重:中) S4 落地 geo 分类 8 个 action（geo_current/geocode/reverse/search_poi/route/static_map/compass/distance），复用 lib/geo 内核与 GeoHttpProvider/LocationSensorProvider (src: 用户)
+- [ ] [2026-12-25] (测试) (层:L3) (重:中) 调试桥语义盲区：地图 marker 点选删除（自由标注⑥）与画线/标记管理卡满滑删除均无语义暴露（AMap marker 非 Compose 语义节点；满滑即删纯手势无按钮），tap_node 不可达；2026-12-25 模拟器实测 `input swipe`/`draganddrop`（多种时长/起止点）均未触发满滑删除（计数不减），疑注入事件与 detectHorizontalDragGestures 触发条件不兼容，待真机人工点验 (src: ai)
 - [ ] [2026-10-20] (功能) (层:L3) (重:轻) geo_route mode=transit 的 city 自动逆推（geo.md「缺则内核自动逆地理推导」）：当前缺 city 返回 MISSING_ARGUMENT 并给出自愈指引，待补由起点坐标调 geo_reverse 推导城市名 (src: ai)
 - [ ] [2026-10-22] (功能) (层:L3) (重:中) 画布夜间模式暗色视觉方案：高德无暗色瓦片（style=7），MapType.night 无等价物；当前深色底过渡，待验证 style=8 叠加或 ColorFiltered 滤镜方案 (src: ai)
 - [ ] [2026-10-22] (功能) (层:L3) (重:中) 瓦片源（wprd*.is.autonavi.com/appmaptile，非官方承诺接口）失效降级路径：接回 GeoMapPort 静态图预览（现有 fail-closed 路径），禁加备用瓦片 if-else 分支（decisions 收敛条件①） (src: ai)

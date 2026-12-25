@@ -2,13 +2,18 @@
 dev-loop: memory
 format: v1
 epic: misc
-total-merged: 0
-last-merge: none
+total-merged: 2
+last-merge: 2026-12-21
 ---
 
 # misc
 
-- [契约] 领域网关（分类嵌入模式）按 S2 结构性引入放行；机械约束 = coding-standards §3.3 G1–G5：① 能力矩阵与 4 份 product 文档 26 个原子动作 1:1，action 名沿用文档原子名、禁改名禁自造；② 6 项通用能力（`create_calendar_event`/`set_alarm`/`web_search`/`fetch_webpage_content`/`get_step_counter`/`get_battery_thermal`）已删除；③ 写门禁由 `CategoryTool.call` 入口 `admits` 拦截 + 统一 `dispatch`，子操作只 `buildCommand`、禁自行鉴权/派发；④ `isError = !success` 唯一派生，`mcp_server.dart:118` 硬编码 false 同轮拆除。设计正文 = `docs/project/domain_gateway.md`（draft，待落地 `lib/`）；裁定档案 = `context/decisions.md` misc（2026-10-20）。
-- [结算] docs-lint 存量告警已清零：`docs/overview.md` 移入 `docs/product/`（原文件落点与 README/index 索引分叉，且自身相对链接 4 处断链）；`toolbox run docs-lint` ✓ 通过。
+- [契约] 领域网关（分类嵌入模式）按 S2 结构性引入放行；机械约束 = coding-standards §3.3 G1–G5：① 能力矩阵与 product 文档原子动作 1:1（action 名沿用文档原子名、禁改名禁自造）；② 6 项通用能力已删除；③ 写门禁由 `CategoryTool.call` 入口 `admits` 拦截 + 统一 `dispatch`，子操作只 `buildCommand`、禁自行鉴权/派发；④ `isError = !success` 唯一派生。设计正文 = `docs/project/domain_gateway.md`；裁定档案 = `context/decisions.md` misc（2026-10-20）。旧 Dart 落点表述（lib/、mcp_server.dart）随原生迁移退役，现状落点 = core CategoryToolFace。
+- [UI 终态] 安静纸面设计语言（2026-11-14 用户拍板「全面采用新设计，不再使用以前的设计」）：SSOT = `docs/project/ui-paper-spec.md`（三原则：无框/字号分层/交互契约继承；§3 计算器、§5 地图条款——扩展必须回写 spec 防漂移）。AppType 主角轨 = workInput 22sp / resultHero 28sp；账本页无任何线（逐行 AppDivider 退役、合计封底删除——块间无关系合计无语义）；地图=全屏画布为底、一切 UI 悬浮。
+- [计算器] 终态：列表页=纯账本（行公式只读 Text 穿透点击——只读 TextField 会拦截壳行点击，真机实证；点行/ghost 进全屏 CalcBlockEditor 工作页）；删除=满滑即删（越 0.75 行宽触发 + 双 haptic + spring 回弹）+ UndoNoticeBar 5s 撤销（onDelete 延迟 200ms 退场动画后 tap 才命中）；折叠壳 CollapsibleBlockShell（AppPrimitives）+ 跨页规约 BackCollapseExpandedBlocks——凡用折叠壳必须接线 BACK 收展开态（天气页已接；计算器列表无展开态未接）；行高 space56 起步（Material 48dp 触控达标）。
+- [地图] 面板=PanelScaffold 四档原语（隐藏/超折叠 56dp 细栏/展开/全屏；ADR-20261115-1；nestedScroll 桥接必须档位分数域、禁像素混算；把手退役留 28dp 透明热区）。默认态=进场细栏、点图隐藏 100% 纯地图、非选点双向切换。功能收敛终态=搜索/收藏/测距三项（天气反查/纠偏/路线 UI 退役，core geoLbsPort 端口与 MCP 工具面原样保留——无头红线）。搜索=门面真 OutlinedTextField（500ms 防抖自动搜索、IME 键加速；周边 10km POI 优先+距离升序；GCJ-02）；AMap Search 首用前必须 ensureSearchPrivacy 幂等合规（未合规全接口拒绝）。收藏=快照模型（选点是对象、收藏是动作；草稿成立不被后续点选覆盖）。人类面零坐标（天气反查/纠偏 UI 均已退役）。
+- [验证坑] BACK 三层模型=IME 收键盘→BackHandler→页面（键盘开着时 BACK 到不了应用层）；装机后必须验证落地（「41 tasks」≠ install 成功，adb 掉线可静默未装）；条件表达式里的 composable lambda 会被解析成语句块（Unit?）须先绑显式类型 val；edit_file 锚定函数签名须连 @Composable 注解行一起取。
+- [日历] 滑动卡顿修复终态（gfxinfo janky 80.8%→13.4%）：月网格计算移出组合期热路径——CalendarViewModel._gridCache + loadGrids 后台预热（月档±12/年档±30）；MonthBand/YearBand 禁 remember(y,m){port.monthGrid} 直读端口，改读缓存。
+- [计算器] 死焦点机制禁复辟：只注册未 attach 的 FocusRequester + 屏级代 requestFocus 必抛 IllegalStateException（真机五连崩实证）；焦点语义归工作页（CalcBlockEditor 进入即自聚焦），屏级仅消费落点不代请求。
 ## 断点
-- [断点] 下一步：地图功能收敛重设计完成并真机验证（自动搜索端到端可用）；改动未提交 git，待用户复测后提交
+- [断点] 下一步：compose-stability 门禁红（unstable 16>14，存量批账非今日引入）待用户裁决基线；修复已真机全绿待提交 git

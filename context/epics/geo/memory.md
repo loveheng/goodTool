@@ -8,7 +8,7 @@ last-merge: 2026-10-24
 
 # geo
 
-- [挂载] docs/product/geo.md
+- [挂载] docs/project/geo.md（个人地理标注增强设计稿；产品文档 docs/product/geo.md 为 Flutter 时代存量 L1 线索）
 
 ## 进度
 - 2026-10-20 **S4 适配层已落地并全绿（30 项单测 + analyze 0 issue + arch-guard 6 条全过）**：`lib/tools/geo_tool.dart` 建 `buildGeoTool(sensor, http, {amapWebKey, amapSecret})`，注册 product/geo.md 定义的 8 个 R 档 action（geo_current / geo_geocode / geo_reverse / geo_search_poi / geo_route / geo_static_map / geo_compass / geo_distance），复用 `lib/geo` 纯 Dart 内核（`CoordConvert` / `AmapStaticMap` / `rdpSimplify` / `amapSign`）与 `GeoHttpProvider` / `LocationSensorProvider` 注入端口。全部为 R 档（`geo.md`「档位：均为 R」）→ `commandGateway` 传 null，工具文件零 `import command_gateway`、无 `.dispatch`/`.admits`，写门禁物理不可穿透（对齐 S3e 口径，守 arch-guard R1/R4）。
@@ -34,4 +34,4 @@ last-merge: 2026-10-24
   - **未闭环**：真机验收 17 项全量清单 + 定位真实 GPS 冷启动表现（无设备轮，已登记域内待办）。
 
 ## 断点
-- [断点] 下一步：geo 深化两洞已闭环（ip_locate/current 兜底/poi around，测验全绿）；真机验证 IP 定位兜底链路 + transit city 自动逆推仍为域内 L3 待办
+- [断点] 下一步：准星打点退役 + 浮钮回中已落地（编译绿，真机+模拟器已装机）；下一步：真机走查新浮钮列（回中/测距/指北）与测距保存动线；S2/S3 真机回归走查
