@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,8 +23,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -33,20 +36,40 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.testTag
+import com.amap.api.services.core.LatLonPoint
+import com.amap.api.services.geocoder.GeocodeSearch
+import com.amap.api.services.geocoder.GeocodeResult
+import com.amap.api.services.geocoder.RegeocodeQuery
+import com.amap.api.services.geocoder.RegeocodeResult
+import androidx.compose.ui.layout.onSizeChanged
+import com.goodhub.goodtools.ui.primitives.PanelLevel
+import com.goodhub.goodtools.ui.primitives.PanelScaffold
+import com.goodhub.goodtools.ui.primitives.SheetHandle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
@@ -54,6 +77,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -81,15 +108,21 @@ import androidx.compose.ui.unit.dp
 import com.goodhub.goodtools.ui.primitives.RoundIconButton
 import com.goodhub.goodtools.core.geo.CoordConvert
 import com.goodhub.goodtools.core.geo.GeoPoint
+import com.goodhub.goodtools.core.service.GeoMarker
+import com.goodhub.goodtools.core.service.GeoTrack
+import com.goodhub.goodtools.core.service.SavedMeasure
+import com.goodhub.goodtools.core.service.SavedSketch
+import com.goodhub.goodtools.core.service.TrackStatus
+
 import com.goodhub.goodtools.core.mcp.LocationSensorProvider
 import com.goodhub.goodtools.core.ports.GeoSearchView
 import com.goodhub.goodtools.core.ports.GeoLbsPort
+import com.goodhub.goodtools.core.ports.OfflineMapPort
 import com.goodhub.goodtools.core.ports.GeoMapPort
 import com.goodhub.goodtools.core.ports.GeoPort
 import com.goodhub.goodtools.core.ports.GeoView
 import com.goodhub.goodtools.core.ports.PlaceView
 import com.goodhub.goodtools.core.ports.PortLatLng
-import com.goodhub.goodtools.core.ports.RouteView
 import com.goodhub.goodtools.core.ports.FavoritePlaceView
 import com.goodhub.goodtools.core.ports.WeatherPort
 import java.net.HttpURLConnection
@@ -101,20 +134,56 @@ import kotlin.math.log10
 import kotlin.math.pow
 
 private const val TAG = "GeoScreen"
-/** 次级入口行（安静纸面 spec §5）：五功能 icon+小字——入口不砍，权重让位搜索。 */
+
+/** 地图图层整层显隐状态（自由标注 P1 图层面板）：纯 UI 会话态，不持久化。 */
+data class MapLayersState(
+    val markers: Boolean = true,
+    val measure: Boolean = true,
+    val sketch: Boolean = true,
+    val photo: Boolean = false,
+)
+
+/** 次级入口行（安静纸面 spec §5）：标记 icon+小字——入口不砍，权重让位搜索。
+ *  行程入口 2026-12-22 退役（用户裁决：行程不在地图页管理；core 工具面与数据层原样保留）。
+ *  测距入口 2026-12-22 曾收敛到地图浮钮；2026-12-24 恢复 tab——测距结果持久化
+ *  （保存/显隐/删除）需要管理卡承载，浮钮仅激活打点无管理面（SSOT 修正）。 */
 private val SECONDARY_ENTRIES = listOf(
-    Triple("路线", "route", Icons.Filled.Explore),
-    Triple("收藏", "favorite", Icons.Filled.Star),
+    Triple("标记", "favorite", Icons.Filled.Star),
     Triple("测距", "measure", Icons.Filled.Straighten),
 )
 
+/** 类别 → 画布 marker 色相（SDK defaultMarker(hue)，0~360）。 */
+private fun categoryHue(c: com.goodhub.goodtools.core.service.MarkerCategory): Float = when (c) {
+    com.goodhub.goodtools.core.service.MarkerCategory.SCENIC -> 120f
+    com.goodhub.goodtools.core.service.MarkerCategory.FOOD -> 30f
+    com.goodhub.goodtools.core.service.MarkerCategory.HOTEL -> 210f
+    com.goodhub.goodtools.core.service.MarkerCategory.TRANSPORT -> 270f
+    // 其他：金黄（收藏星色），不再用红——红与选点 Pin 撞色且无语义（2026-12-24 用户反馈）。
+    com.goodhub.goodtools.core.service.MarkerCategory.OTHER -> 55f
+}
+
+/** 类别 → 画布图标字形（配合色相底圆自绘，类别一眼可分；与 categoryHue 一一对应）。 */
+private fun categoryGlyph(c: com.goodhub.goodtools.core.service.MarkerCategory): String = when (c) {
+    com.goodhub.goodtools.core.service.MarkerCategory.SCENIC -> "⛰"
+    com.goodhub.goodtools.core.service.MarkerCategory.FOOD -> "🍜"
+    com.goodhub.goodtools.core.service.MarkerCategory.HOTEL -> "🏨"
+    com.goodhub.goodtools.core.service.MarkerCategory.TRANSPORT -> "🚌"
+    // 其他 = 未分类的收藏点：给收藏星形，不再用无语义的定位 Pin（2026-12-24 用户反馈）。
+    com.goodhub.goodtools.core.service.MarkerCategory.OTHER -> "⭐"
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun GeoScreen(
     geoMapPort: GeoMapPort,
     geoLbsPort: GeoLbsPort,
     geoPort: GeoPort,
     locationSensor: LocationSensorProvider,
-    favoritePort: GeoFavoritePort,
+    markerPort: GeoMarkerPort,
+    measurePort: GeoMeasurePort,
+    sketchPort: GeoSketchPort,
+    offlineMapPort: OfflineMapPort,
+    trackPort: GeoTrackPort,
     weatherPort: WeatherPort,
     weatherCityPort: WeatherCityPort,
     onBack: () -> Unit,
@@ -135,10 +204,6 @@ fun GeoScreen(
     val lng by vm.lng.collectAsStateWithLifecycle()          // GCJ-02
     val zoom by vm.zoom.collectAsStateWithLifecycle()        // 相机缩放回报同步（手势捏合回写）
     val tab by vm.tab.collectAsStateWithLifecycle()
-    val routeMode by vm.routeMode.collectAsStateWithLifecycle()
-    val routeCity by vm.routeCity.collectAsStateWithLifecycle()
-    val origin by vm.origin.collectAsStateWithLifecycle()
-    val destination by vm.destination.collectAsStateWithLifecycle()
     val myLat by vm.myLat.collectAsStateWithLifecycle()
     val myLng by vm.myLng.collectAsStateWithLifecycle()
     var northResetTick by remember { mutableIntStateOf(0) }  // 指北重置触发计数
@@ -146,12 +211,63 @@ fun GeoScreen(
     var mapBearing by remember { mutableFloatStateOf(0f) }
     var compassText by remember { mutableStateOf<String?>(null) }  // 指南针读数（方位 ± 精度）
     var compassAzimuth by remember { mutableFloatStateOf(0f) }     // 指南针方位角（用于指针旋转）
-    var routeView by remember { mutableStateOf<RouteView?>(null) }
-    var routeLoading by remember { mutableStateOf(false) }
     var measureView by remember { mutableStateOf<GeoView?>(null) }
+    // 已保存测距结果（多层同显）：读走 measurePort 快照，写经 dispatchUser 后整表刷新。
+    var savedMeasures by remember { mutableStateOf(measurePort.list()) }
+    fun refreshSavedMeasures() {
+        savedMeasures = measurePort.list()
+    }
+
+    // 已存测距折线分色盘（逐条循环取色，多层同显时可分）。
+    val MEASURE_LINE_PALETTE = listOf(0xFFE65100, 0xFF00897B, 0xFF8E24AA, 0xFF3949AB, 0xFFC62828)
+    // 同色系色相盘（0~360）：已存测距落点的序号圆标底色，与折线逐条对应。
+    val MEASURE_HUE_PALETTE = listOf(16f, 175f, 300f, 235f, 0f)
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeOk by remember { mutableStateOf(true) }
-    var favorites by remember { mutableStateOf(favoritePort.list()) }
+
+    // 徒手画线（自由标注③）：读走 GeoSketchStore 快照，写经 dispatchUser 后整表刷新。
+    var sketches by remember { mutableStateOf(sketchPort.list()) }
+    // 图层化（用户裁决 2026-12-25）：四层整层显隐收敛进 MapLayersState（标记/测距/画线/照片），
+    // 纯 UI 会话态不持久化；分组/类别过滤与点线即删叠加其上。
+    var mapLayers by remember { mutableStateOf(MapLayersState()) }
+    fun refreshSketches() {
+        sketches = sketchPort.list()
+    }
+    fun saveSketchStroke(stroke: List<Pair<Double, Double>>) {
+        // 全长文案 UI 侧算好传入（内核不重复算，同测距口径）；RDP 抽稀在 Actor 落库前下沉。
+        var total = 0.0
+        stroke.zipWithNext().forEach { (a, b) -> total += geoPort.distance(a.first, a.second, b.first, b.second).distanceMeters ?: 0.0 }
+        val lengthText = if (total >= 1000) "%.1f km".format(total / 1000) else "%.0f m".format(total)
+        val r = sketchPort.save(stroke, lengthText)
+        if (r.ok) {
+            refreshSketches()
+            notice = "画线已保存"; noticeOk = true
+        } else {
+            notice = r.message ?: "画线保存失败"; noticeOk = false
+        }
+    }
+    // 标记池（trip-plan S2）：读走 GeoMarkerStore 快照，写经 dispatchUser 后整表刷新。
+    var markers by remember { mutableStateOf(markerPort.listMarkers()) }
+    var groups by remember { mutableStateOf(markerPort.listGroups()) }
+    // 显隐（UI 会话态）：隐藏的分组 id / 类别名集合，画布与列表同源过滤。
+    var hiddenGroups by remember { mutableStateOf(setOf<String>()) }
+    // 仅显示此组（trip-plan 交互增强）：非空时地图/列表只渲染该组标记，互斥于 hiddenGroups 逐组隐藏。
+    var soloGroupId by remember { mutableStateOf<String?>(null) }
+    var hiddenCategories by remember { mutableStateOf(setOf<String>()) }
+    // 仅显示此类别（类别文件夹 solo）：非空时地图/列表只渲染该类别标记，与分组 solo 同构。
+    var soloCategory by remember { mutableStateOf<String?>(null) }
+    // 点选删除手势（自由标注⑥）：点选地图上的用户标记 → 确认弹框删除；null = 无待删。
+    var pendingDeleteMarker by remember { mutableStateOf<com.goodhub.goodtools.core.service.GeoMarker?>(null) }
+    // 点线删除（自由标注③）：点选地图上的已存画线 → 确认弹框删除；null = 无待删 id。
+    var pendingDeleteSketchId by remember { mutableStateOf<String?>(null) }
+    // 点线删除（测距图层化）：同画线口径，点中测距折线 → 确认弹框删除。
+    var pendingDeleteMeasureId by remember { mutableStateOf<String?>(null) }
+    // 图层面板（自由标注 P1）：浮钮 Layers 入口的整层开关弹窗。
+    var showLayersPanel by remember { mutableStateOf(false) }
+    fun refreshMarkers() {
+        markers = markerPort.listMarkers()
+        groups = markerPort.listGroups()
+    }
     var favoriteNotice by remember { mutableStateOf<String?>(null) }
     var locating by remember { mutableStateOf(false) }
     // 定位请求序号：仅用于作废过期的超时看门狗（防旧请求超时覆盖新结果）。
@@ -161,9 +277,84 @@ fun GeoScreen(
     var pickMode by remember { mutableStateOf<String?>(null) } // origin/destination/measure/weather
     var measurePoints by remember { mutableStateOf(listOf<GeoPoint>()) }
 
+    // 就地保存（2026-12-24 用户需求：打完直接保存）：打点态底栏调用；
+    // 成功后清当前打点态并退出 pick——修「保存后折线残留」bug（残留 = 当前折线与已存折线叠加）。
+    fun saveCurrentMeasure() {
+        val mv = measureView ?: return
+        if (!mv.ok || measurePoints.size < 2) return
+        val segTexts = measurePoints.zipWithNext().mapIndexed { i, (a, b) ->
+            val d = geoPort.distance(a.lat, a.lng, b.lat, b.lng).distanceMeters ?: 0.0
+            "第${i + 1}段 " + GeoView(ok = true, distanceMeters = d).distanceText
+        }
+        val r = measurePort.save(measurePoints.map { it.lat to it.lng }, mv.distanceText, segTexts)
+        refreshSavedMeasures()
+        if (r.ok) {
+            measurePoints = emptyList()
+            measureView = null
+            pickMode = null
+            notice = "测距结果已保存"; noticeOk = true
+        } else {
+            notice = "${r.errorCode}：${r.message}"; noticeOk = false
+        }
+    }
+    // 用户真实选过点才显示「选点」marker：lat/lng 初始默认值（进场占位/定位回填）不渲染选点图标。
+    var pickedPoint by remember { mutableStateOf(false) }
+    // 照片层开关（用户裁决：照片只和地图有关系）：开启 = 图库 GPS 照片按拍摄坐标上地图。
+    var photoOverlays by remember { mutableStateOf(listOf<GeoPhotoOverlay>()) }
+    val photoPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            mapLayers = mapLayers.copy(photo = true)
+        } else {
+            notice = "无图库读取权限，照片层不可用"; noticeOk = false
+        }
+    }
+    fun togglePhotoLayer() {
+        if (mapLayers.photo) {
+            mapLayers = mapLayers.copy(photo = false)
+            notice = "照片层已关闭"; noticeOk = true
+        } else {
+            val perm = android.Manifest.permission.READ_MEDIA_IMAGES
+            if (androidx.core.content.ContextCompat.checkSelfPermission(context, perm)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                mapLayers = mapLayers.copy(photo = true)
+            } else {
+                photoPermLauncher.launch(perm)
+            }
+        }
+    }
+    // 轨迹录制（geo S2）：会话状态 1s 轮询（进程级单例，服务与 UI 同进程）。
+    var trackTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            trackTick++
+        }
+    }
+    val sessionState = remember(trackTick) { TrackRecordingSession.state }
+    val sessionDistance = remember(trackTick) { TrackRecordingSession.lastDistanceMeters }
+    val sessionPoints = remember(trackTick) { TrackRecordingSession.lastPointCount }
+    val sessionElapsed = remember(trackTick) { TrackRecordingSession.lastElapsedSec }
+    val sessionId = remember(trackTick) { TrackRecordingSession.openTrackId }
+    // 未闭合会话（进程被杀/服务未跑但有开放轨迹）：恢复三选一提示条。
+    val unclosedTrack = remember(trackTick) {
+        trackPort.openTrack()?.takeIf { TrackRecordingSession.state == TrackRecordingSession.State.IDLE }
+    }
+    // 面板档位（ADR-20261115-1 统一壳）：档位状态机/拖拽/Back 分级/清焦点全部内化到
+    // PanelScaffold，接入方只持 level 状态驱动 levelRequest 并消费 onLevelChange。
+    var panelLevel by remember { mutableStateOf(PanelLevel.COLLAPSED) }
+
     fun setPickMode(m: String?) {
-        pickMode = if (pickMode == m) null else m
-        if (pickMode == "measure") measurePoints = emptyList()
+        val old = pickMode
+        pickMode = if (old == m) null else m
+        // 进入或退出测距模式都清打点（重测重新开始；退出不留残留折线）。
+        // 注意必须用旧值判断：上行已把 pickMode 置 null，用新值判永远不清理（实测残留「500 m」）。
+        if (m == "measure" || old == "measure") measurePoints = emptyList()
+        // 测距/画线打点：面板收到底——操作条在地图底部就地保存（2026-12-24 用户需求）。
+        if (pickMode == "measure" || pickMode == "sketch") {
+            panelLevel = PanelLevel.HIDDEN
+        }
     }
 
     fun runSearch(keywords: String) {
@@ -216,144 +407,32 @@ fun GeoScreen(
         // LBS 搜索结果坐标天然 GCJ-02，直接入状态即可被原生画布跟随。
         vm.setLat(place.lat.toString())
         vm.setLng(place.lng.toString())
-    }
-
-    /** 路线规划「当前位置」快捷通道：读 GPS（WGS-84）→ 归一 GCJ-02 → 设为起点。 */
-    fun useMyLocationAsOrigin() {
-        Thread {
-            val reading = try {
-                locationSensor.current()
-            } catch (e: Exception) {
-                Log.w(TAG, "定位读取异常: ${e.message}")
-                null
-            }
-            scope.launch {
-                if (reading == null) {
-                    notice = "起点未设，且无法获取当前位置（检查定位权限与开关，或手动设起点）"; noticeOk = false
-                } else {
-                    val gcj = CoordConvert.wgs84ToGcj02(GeoPoint(reading.lat, reading.lng))
-                    vm.setOrigin(PlaceView(name = "我的位置", lat = gcj.lat, lng = gcj.lng, address = null))
-                    notice = "起点已设为我的位置"; noticeOk = true
-                }
-            }
-        }.start()
-    }
-
-    /** 起点缺省兜底：定位补起点后自动续跑规划（对齐旧版 _runRoute 的 my-location 兜底）。 */
-    fun planRouteFromMyLocation() {
-        val to = destination
-        if (to == null) {
-            notice = "终点未设：搜索设终点或点地图设终点"; noticeOk = false
-            return
-        }
-        routeLoading = true
-        Thread {
-            val reading = try {
-                locationSensor.current()
-            } catch (e: Exception) {
-                Log.w(TAG, "定位读取异常: ${e.message}")
-                null
-            }
-            if (reading == null) {
-                scope.launch {
-                    routeLoading = false
-                    notice = "起点未设，且无法获取当前位置（检查定位权限与开关，或手动设起点）"; noticeOk = false
-                }
-                return@Thread
-            }
-            val gcj = CoordConvert.wgs84ToGcj02(GeoPoint(reading.lat, reading.lng))
-            val view = try {
-                geoLbsPort.route(
-                    from = gcj,
-                    to = GeoPoint(to.lat, to.lng),
-                    mode = routeMode,
-                    city = routeCity.takeIf { it.isNotBlank() },
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "路线规划异常: ${e.message}")
-                RouteView(ok = false, errorCode = "ERR_GEO_ROUTE", message = e.message)
-            }
-            scope.launch {
-                vm.setOrigin(PlaceView(name = "我的位置", lat = gcj.lat, lng = gcj.lng, address = null))
-                routeView = view
-                routeLoading = false
-                val pts = view.takeIf { it.ok }?.steps.orEmpty().flatMap { it.polyline }
-                if (pts.isNotEmpty()) vm.fitToPoints(pts.map { GeoPoint(it.lat, it.lng) })
-            }
-        }.start()
-    }
-
-    fun planRoute() {
-        val from = origin
-        val to = destination
-        if (from == null) {
-            // 起点缺省兜底：自动以「我的位置」定位补起点后规划（对齐旧版 _runRoute）。
-            if (to != null) {
-                planRouteFromMyLocation()
-                return
-            }
-            notice = "起点/终点未设：搜索设点、点地图设点，或起点用「当前位置」"; noticeOk = false
-            return
-        }
-        if (to == null) {
-            notice = "终点未设：搜索设终点或点地图设终点"; noticeOk = false
-            return
-        }
-        routeLoading = true
-        Thread {
-            val view = try {
-                geoLbsPort.route(
-                    from = GeoPoint(from.lat, from.lng),
-                    to = GeoPoint(to.lat, to.lng),
-                    mode = routeMode,
-                    city = routeCity.takeIf { it.isNotBlank() },
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "路线规划异常: ${e.message}")
-                RouteView(ok = false, errorCode = "ERR_GEO_ROUTE", message = e.message)
-            }
-            scope.launch {
-                routeView = view
-                routeLoading = false
-                // 路线完成 → 相机 fit 到折线 bounds（对齐 geo.md「数据 → 地图映射」口径）。
-                val pts = view.takeIf { it.ok }?.steps.orEmpty().flatMap { it.polyline }
-                if (pts.isNotEmpty()) vm.fitToPoints(pts.map { GeoPoint(it.lat, it.lng) })
-            }
-        }.start()
+        pickedPoint = true
     }
 
     fun measure() {
-        val from = origin
-        val to = destination
-        if (from == null || to == null) {
-            notice = "请先设置两个测距点"; noticeOk = false
+        // 多点测距（2026-12-22 用户裁决）：不限点数，逐段连线累加距离，与路线起终点无关。
+        // 结果显示走 notice 胶囊（测距 tab 卡片已退役，measureView 仅存数据）：
+        // 逐段距离 + 总距同列（distanceText 米→千米自适应）。
+        if (measurePoints.size < 2) {
+            notice = "已打 ${measurePoints.size} 点，继续点地图追加"; noticeOk = true
             return
         }
-        measureView = geoPort.distance(from.lat, from.lng, to.lat, to.lng)
-        // 测距两点 → 相机 fit 到两点中点（对齐 geo.md「数据 → 地图映射」口径）。
-        vm.fitToPoints(listOf(GeoPoint(from.lat, from.lng), GeoPoint(to.lat, to.lng)))
-    }
-
-    fun applyFavorite(result: FavoriteWriteResult) {
-        favorites = result.places
-        favoriteNotice = if (result.ok) {
-            "收藏已更新"
-        } else {
-            "${result.errorCode ?: "WRITE_FAILED"}：${result.message ?: "写入失败"}"
+        var meters = 0.0
+        val segs = mutableListOf<String>()
+        for (i in 1 until measurePoints.size) {
+            val a = measurePoints[i - 1]
+            val b = measurePoints[i]
+            val d = geoPort.distance(a.lat, a.lng, b.lat, b.lng).distanceMeters ?: 0.0
+            meters += d
+            segs += "第${i}段 " + GeoView(ok = true, distanceMeters = d).distanceText
         }
-    }
-
-    fun writeFavorite(block: () -> FavoriteWriteResult) {
-        Thread {
-            // 异常转类型化失败结果并留日志，fail-visible 非静默降级。
-            val result = try {
-                block()
-            } catch (e: Exception) {
-                Log.w(TAG, "收藏写异常: ${e.message}")
-                FavoriteWriteResult(false, favoritePort.list(), "WRITE_EXCEPTION", e.message)
-            }
-            scope.launch { applyFavorite(result) }
-        }.start()
+        val totalText = GeoView(ok = true, distanceMeters = meters).distanceText
+        measureView = GeoView(ok = true, distanceMeters = meters)
+        notice = "已打 ${measurePoints.size} 点：" + segs.joinToString("，") + "，总距 $totalText"
+        noticeOk = true
+        // 测距点集 → 相机 fit（对齐 geo.md「数据 → 地图映射」口径）。
+        vm.fitToPoints(measurePoints)
     }
 
     fun readCompass() {
@@ -411,21 +490,48 @@ fun GeoScreen(
         }.start()
     }
 
-    // 路线折线（GCJ-02，画布 Polyline 叠加）与收藏标记（WGS84 收藏先归一 GCJ-02）。
-    val routePoints = routeView?.takeIf { it.ok }?.steps.orEmpty().flatMap { it.polyline }
-    val favoriteMarkers = favorites.map { favorite ->
-        if (favorite.coordSystem == "WGS84") {
-            val gcj = CoordConvert.wgs84ToGcj02(GeoPoint(favorite.lat, favorite.lng))
-            MapMarker(gcj.lat, gcj.lng, favorite.name)
-        } else {
-            MapMarker(favorite.lat, favorite.lng, favorite.name)
+    // 标记池上画布（GCJ-02 单一口径直用；类别 → 色相染色；显隐同源过滤）。
+    // soloGroupId 非空 = 仅显示此组（一键单组过滤，优先于逐组隐藏）；类别隐藏仍叠加。
+    val visibleMarkers = markers.filter { m ->
+        val groupVisible = if (soloGroupId != null) m.groupId == soloGroupId
+        else m.groupId == null || m.groupId !in hiddenGroups
+        groupVisible && (soloCategory == null || m.category.name == soloCategory) && m.category.name !in hiddenCategories
+    }
+    // 聚合泡泡（geo S3 §4.3）：低缩放（<13）按 ~220m 网格近邻聚合成带数字泡泡，
+    // 防密集标记糊屏；放大回正常标记。纯本地分桶，无 SDK 依赖。
+    val favoriteMarkers: List<MapMarker> = if (zoom < 13) {
+        val cell = 0.002
+        visibleMarkers.groupBy { Math.floor(it.lat / cell) to Math.floor(it.lng / cell) }
+            .flatMap { (_, group) ->
+                if (group.size == 1) {
+                    group.map {
+                        MapMarker(it.lat, it.lng, it.name, colorHue = categoryHue(it.category), glyph = categoryGlyph(it.category))
+                    }
+                } else {
+                    listOf(
+                        MapMarker(
+                            group.map { it.lat }.average(), group.map { it.lng }.average(),
+                            "×${group.size}", colorHue = categoryHue(group.first().category),
+                            glyph = categoryGlyph(group.first().category),
+                        ),
+                    )
+                }
+            }
+    } else {
+        visibleMarkers.map { m ->
+            MapMarker(
+                m.lat, m.lng, m.name,
+                colorHue = categoryHue(m.category),
+                glyph = categoryGlyph(m.category),
+                // 其他 = 未分类收藏点：不用圆底，收藏星本体直接渲染（2026-12-24 用户裁决）。
+                bareGlyph = m.category == com.goodhub.goodtools.core.service.MarkerCategory.OTHER,
+            )
         }
     }
 
     val pickLabel = when (pickMode) {
-        "origin" -> "点击地图设起点"
-        "destination" -> "点击地图设终点"
         "measure" -> "点击地图打点测距"
+        "sketch" -> "手指在地图上描画，松开自动保存"
         else -> null
     }
     // 默认空闲态胶囊不渲染调试口吻文本（坐标/缩放/方位对普通用户是噪音）；
@@ -458,19 +564,137 @@ fun GeoScreen(
             if (notice != null) notice = null
         }
     }
+    // 照片层开关 → 图库 GPS 照片查询（挂 IO，queryGeoPhotos 内部 fail-closed）。
+    LaunchedEffect(mapLayers.photo) {
+        photoOverlays = if (mapLayers.photo) GeoPhotoLayer.queryGeoPhotos(context) else emptyList()
+        if (mapLayers.photo && photoOverlays.isEmpty()) {
+            notice = "图库中没有带拍摄定位的照片"; noticeOk = true
+        }
+    }
 
-    // 全屏工作页路由（安静纸面 spec §5 搜索门面）：搜索条/次级入口点击展开面板。
-    var sheetExpanded by remember { mutableStateOf(false) }
+    // 面板档位（ADR-20261115-1 统一壳）：档位状态机/拖拽/Back 分级/清焦点全部内化到
+    // PanelScaffold，接入方只持 level 状态驱动 levelRequest 并消费 onLevelChange。
+    var geoBoxHeightPx by remember { mutableStateOf(0f) }
     val searchFocus = remember { FocusRequester() }
     // 收藏快照（B 方案）：草稿一旦成立不被后续点选覆盖；「收藏当前选点」/搜索菜单写入。
     var favoriteDraft by remember { mutableStateOf<PlaceView?>(null) }
     var favoriteDraftSource by remember { mutableStateOf<String?>(null) }
+    // 建标弹框草稿（trip-plan §5 弹框化裁决）：落点坐标就地弹框录入，数据源头回归地图本体。
+    var markerEntryDraft by remember { mutableStateOf<PlaceView?>(null) }
+    // 逆地理反查公共入口（浮钮/长按两路径统一）：点图坐标 → AMapSearch 反查 200m 内 POI
+    // 名称预填弹框；弱网 SDK 不回调时 3.5s 超时兜底（名称手动输，预填是增强非阻塞条件）。
+    fun openMarkerDraftWithGeocode(lat: Double, lng: Double) {
+        notice = "正在识别地点…"; noticeOk = false
+        var answered = false
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        fun openDraft(pname: String, address: String?) {
+            if (answered) return
+            answered = true
+            markerEntryDraft = PlaceView(name = pname, lat = lat, lng = lng, address = address)
+            notice = null
+        }
+        handler.postDelayed({ openDraft("", null) }, 3500)
+        val geocodeSearch = GeocodeSearch(context)
+        geocodeSearch.setOnGeocodeSearchListener(object : GeocodeSearch.OnGeocodeSearchListener {
+            override fun onRegeocodeSearched(result: RegeocodeResult?, code: Int) {
+                val addr = result?.regeocodeAddress
+                val poiName = addr?.pois?.firstOrNull() as? String
+                val fallback = addr?.formatAddress?.substringBeforeLast("附近")
+                openDraft(poiName ?: fallback ?: "", addr?.formatAddress)
+            }
+
+            override fun onGeocodeSearched(result: GeocodeResult?, code: Int) {
+                // 正地理编码不在本链路（建标只做逆地理）。
+            }
+        })
+        geocodeSearch.getFromLocationAsyn(
+            RegeocodeQuery(LatLonPoint(lat, lng), 200f, GeocodeSearch.AMAP),
+        )
+    }
+    GeoDeleteDialogs(
+        pendingMarker = pendingDeleteMarker,
+        pendingSketchId = pendingDeleteSketchId,
+        pendingMeasureId = pendingDeleteMeasureId,
+        sketches = sketches,
+        measures = savedMeasures,
+        onDismissMarker = { pendingDeleteMarker = null },
+        onConfirmDeleteMarker = { doomed ->
+            val r = markerPort.delete(doomed.id)
+            if (r.ok) {
+                refreshMarkers()
+                notice = "已删除标记"; noticeOk = true
+            } else {
+                notice = r.message ?: "删除失败"; noticeOk = false
+            }
+            pendingDeleteMarker = null
+        },
+        onDismissSketch = { pendingDeleteSketchId = null },
+        onConfirmDeleteSketch = { id ->
+            val r = sketchPort.delete(id)
+            if (r.ok) {
+                refreshSketches()
+                notice = "画线已删除"; noticeOk = true
+            } else {
+                notice = r.message ?: "画线删除失败"; noticeOk = false
+            }
+            pendingDeleteSketchId = null
+        },
+        onDismissMeasure = { pendingDeleteMeasureId = null },
+        onConfirmDeleteMeasure = { id ->
+            val r = measurePort.delete(id)
+            if (r.ok) {
+                refreshSavedMeasures()
+                notice = "测距线已删除"; noticeOk = true
+            } else {
+                notice = r.message ?: "测距线删除失败"; noticeOk = false
+            }
+            pendingDeleteMeasureId = null
+        },
+    )
+    if (showLayersPanel) {
+        // 图层面板（自由标注 P1）：四层整层开关；照片行走 togglePhotoLayer（含权限流）。
+        MapLayersDialog(
+            layers = mapLayers,
+            markerCount = markers.size,
+            measureCount = savedMeasures.size,
+            sketchCount = sketches.size,
+            photoCount = photoOverlays.size,
+            onChange = { mapLayers = it },
+            onPhotoToggle = { togglePhotoLayer() },
+            onDismiss = { showLayersPanel = false },
+        )
+    }
+    markerEntryDraft?.let { entryDraft ->
+        MarkerEntryDialog(
+            draft = entryDraft,
+            groups = groups,
+            onDismiss = { markerEntryDraft = null },
+            onAdd = { name, lat, lng, category, note, groupId, force ->
+                // 顺手打点（geo S2）：录制会话活跃时保存自动带当前 trackId 关联。
+                val r = markerPort.add(
+                    name, lat, lng, category, note, groupId, force,
+                    trackId = TrackRecordingSession.openTrackId,
+                )
+                if (r.ok) {
+                    refreshMarkers()
+                    notice = "已存入标记"; noticeOk = true
+                }
+                r
+            },
+        )
+    }
     // 面板展开且在搜索 tab 时自动聚焦输入（face 点击 → 展开 → 键盘，一条动线）。
-    LaunchedEffect(sheetExpanded, tab) {
-        if (sheetExpanded && tab == "search") {
+    LaunchedEffect(panelLevel, tab) {
+        if (panelLevel >= PanelLevel.EXPANDED && tab == "search") {
             kotlinx.coroutines.delay(240)
             searchFocus.requestFocus()
         }
+    }
+    // 重点已聚焦字段不触发 onFocusChanged（BACK 降档后焦点残留），再点字段升不了档——
+    // 键盘弹起 = 用户要输入，折叠档据此自动升展开档（2026-11-15 用户反馈「不搜索开不了搜索下功能」修复）。
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible) {
+        if (imeVisible && panelLevel == PanelLevel.COLLAPSED) panelLevel = PanelLevel.EXPANDED
     }
 
     // 安静纸面 spec §5：地图即页面——全屏画布为底，一切 UI 悬浮其上（无页头/无框线/无分栏）。
@@ -478,55 +702,138 @@ fun GeoScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding(),
+            .imePadding()
+            .onSizeChanged { geoBoxHeightPx = it.height.toFloat() },
     ) {
         // 原生地图画布（Lite3dMap AAR，手势缩放/平移/点击选点）全屏打底；
         // lat/lng 须为 GCJ-02（LBS 选点与画布点击天然 GCJ-02，GPS 定位经
         // wgs84ToGcj02 转换后才入状态）。路线折线与收藏标记随状态重绘。
+        // 已存测距落点序号圆标（复显）：逐条按色相分色、逐点带序号，与折线/段距标签配套；
+        // 隐藏条目不渲染（与 measureLines 同一过滤口径）。
+        val savedMeasureMarkers = savedMeasures
+            .filter { mapLayers.measure }
+            .mapIndexed { mi, m ->
+                val hue = MEASURE_HUE_PALETTE[mi % MEASURE_HUE_PALETTE.size]
+                m.points.mapIndexed { i, p ->
+                    MapMarker(p.lat, p.lng, "测距${mi + 1}点${i + 1}", colorHue = hue, glyph = "${i + 1}")
+                }
+            }.flatten()
         AmapMapCanvas(
             lat = lat.toDoubleOrNull() ?: 39.9042,
             lng = lng.toDoubleOrNull() ?: 116.4074,
             zoomLevel = zoom,
-            markerTitle = if (lat.toDoubleOrNull() != null) "选点" else null,
-            routePoints = routePoints,
-            markers = favoriteMarkers,
+            routePoints = if (pickMode == "measure") measurePoints.map { PortLatLng(it.lat, it.lng) } else emptyList(),
+            // 照片层（用户裁决）：开关控制图库 GPS 照片按拍摄坐标上地图。
+            photoOverlays = if (mapLayers.photo) photoOverlays else emptyList(),
+            // 段距文字标签（§测距）：每段中点渲染距离文本，与 notice 逐段口径一致（GeoView.distanceText）。
+            // 已存测距复显（2026-12-24 用户反馈）：折线复显时同样逐段带距离标签，优先用存下的 segTexts，
+            // 旧数据（无 segTexts）回退现算；隐藏的条目不渲染。
+            segmentLabels = savedMeasures.filter { mapLayers.measure }.flatMap { m ->
+                m.points.zipWithNext().mapIndexed { i, (a, b) ->
+                    val d = geoPort.distance(a.lat, a.lng, b.lat, b.lng).distanceMeters ?: 0.0
+                    val text = m.segTexts.getOrNull(i)?.substringAfter("段 ")
+                        ?: GeoView(ok = true, distanceMeters = d).distanceText
+                    MapLabel((a.lat + b.lat) / 2, (a.lng + b.lng) / 2, text)
+                }
+            } + if (pickMode == "measure") {
+                measurePoints.zipWithNext().mapIndexed { i, (a, b) ->
+                    val d = geoPort.distance(a.lat, a.lng, b.lat, b.lng).distanceMeters ?: 0.0
+                    MapLabel((a.lat + b.lat) / 2, (a.lng + b.lng) / 2, GeoView(ok = true, distanceMeters = d).distanceText)
+                }
+            } else emptyList(),
+            // 测距打点不动相机：视野由 fitToPoints/手势掌控，避免每打一点被拽回上次选点位。
+            followCamera = pickMode != "measure",
+            // 测距模式隐藏「选点」marker：上次选点残留 + 打点序列会误导为多打一点（用户实测反馈）。
+            // 默认进场（未经用户选点）也不显示：初始占位坐标的选点图标是噪音（用户实测反馈）。
+            markerTitle = if (lat.toDoubleOrNull() != null && pickedPoint && pickMode != "measure") "选点" else null,
+            markers = (if (mapLayers.markers) favoriteMarkers else emptyList()) + savedMeasureMarkers + (
+                if (pickMode == "measure") {
+                    // 测距打点可视化：每个落点一枚带序号的附加标记（点与点折线由 routePoints 承载）。
+                    // 专属琥珀色序号圆标（glyph 机制）：与定位蓝点、类别标记、选点红 Pin 均区分。
+                    measurePoints.mapIndexed { i, p -> MapMarker(p.lat, p.lng, "打点${i + 1}", colorHue = 45f, glyph = "${i + 1}") }
+                } else emptyList()
+                ),
+            // 已存测距结果折线（整层开关 + 点线删除）：id 填入供点选反查。
+            measureLines = savedMeasures
+                .filter { mapLayers.measure }
+                .mapIndexed { i, m ->
+                    MapPolylineSegment(
+                        points = m.points.map { PortLatLng(it.lat, it.lng) },
+                        color = MEASURE_LINE_PALETTE[i % MEASURE_LINE_PALETTE.size].toInt(),
+                        id = m.id,
+                    )
+                },
+            // 已存徒手线（自由标注③，多层同显）：与测距折线同一色相盘逐条取色。
+            sketchMode = pickMode == "sketch",
+            onSketchStroke = { stroke ->
+                if (stroke.size >= 2) saveSketchStroke(stroke)
+            },
+            sketchLines = sketches
+                .filter { mapLayers.sketch }
+                .mapIndexed { i, s ->
+                    MapPolylineSegment(
+                        points = s.points.map { PortLatLng(it.lat, it.lng) },
+                        color = MEASURE_LINE_PALETTE[i % MEASURE_LINE_PALETTE.size].toInt(),
+                        id = s.id,
+                    )
+                },
+            onLineClick = { seg ->
+                // 点线删除（自由标注③/测距图层化）：点中已存线弹删除确认；选点模式下不抢手势。
+                // 按 id 归属路由到测距/画线（画布只认段，不认业务类型）。
+                if (pickMode == null) {
+                    when {
+                        savedMeasures.any { it.id == seg.id } -> pendingDeleteMeasureId = seg.id
+                        sketches.any { it.id == seg.id } -> pendingDeleteSketchId = seg.id
+                    }
+                }
+            },
             myLocation = if (myLat != null && myLng != null) {
                 PortLatLng(myLat!!.toDouble(), myLng!!.toDouble())
             } else null,
             onMapClick = { clickLat, clickLng ->
                 val point = GeoPoint(clickLat, clickLng)
                 when (pickMode) {
-                    "origin" -> {
-                        vm.setOrigin(PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null))
-                        pickMode = null
-                    }
-                    "destination" -> {
-                        vm.setDestination(PlaceView(name = "地图选点", lat = clickLat, lng = clickLng, address = null))
-                        pickMode = null
-                    }
                     "measure" -> {
-                        // 已打满 2 点：忽略后续点击（重测走「清除打点」，不静默清空）。
-                        if (measurePoints.size >= 2) {
-                            notice = "已打满 2 点；重新开始请点「清除打点」"; noticeOk = false
-                        } else {
-                            measurePoints = measurePoints + point
-                            notice = if (measurePoints.size == 1) "已打 1 点，再点地图设第二点" else null
-                            if (measurePoints.size == 1) noticeOk = true
-                            if (measurePoints.size == 2) {
-                                measureView = geoPort.distance(
-                                    measurePoints[0].lat, measurePoints[0].lng,
-                                    measurePoints[1].lat, measurePoints[1].lng,
-                                )
-                                vm.fitToPoints(measurePoints)
-                            }
-                        }
+                        // 多点测距（2026-12-22 用户裁决）：不限点数，逐段连线累加距离。
+                        measurePoints = measurePoints + point
+                        measure()
                     }
                     else -> {
                         // 无选点模式：画布点击即选点（GCJ-02 原生坐标，与 LBS 选点同轨道）。
                         vm.setLat("%.6f".format(clickLat))
                         vm.setLng("%.6f".format(clickLng))
+                        pickedPoint = true
                         notice = null
+                        // 点图切换（2026-11-15）：面板可见 → 隐藏到 100% 纯地图；
+                        // 隐藏态 → 唤回超折叠底栏。选点 marker 留图上。
+                        if (panelLevel == PanelLevel.HIDDEN) {
+                            panelLevel = PanelLevel.COLLAPSED
+                        } else {
+                            panelLevel = PanelLevel.HIDDEN
+                        }
                     }
+                }
+            },
+            onMapLongClick = { longLat, longLng ->
+                // 长按快捷建标（§3.1 触发①）：长按即落点弹框（与点图落点共用逆地理预填）。
+                // 选点模式（准星/测距）下忽略：长按/POI 不得打断打点流程（用户实测反馈）。
+                if (pickMode == null) openMarkerDraftWithGeocode(longLat, longLng)
+            },
+            onMarkerClick = { clicked ->
+                // 点选删除手势（自由标注⑥）：点中用户标记弹删除确认；选点模式下不抢手势。
+                // 画布回调只有渲染投影（lat/lng/title），按坐标+名称回查原始标记拿 id。
+                if (pickMode == null) {
+                    pendingDeleteMarker = markers.firstOrNull {
+                        it.lat == clicked.lat && it.lng == clicked.lng && it.name == clicked.title
+                    }
+                }
+            },
+            onPoiClick = { poiTitle, poiLat, poiLng ->
+                // 点中「xx公园」等地物（完整版原生 POI 点击）：名称即时预填弹框，无需反查。
+                // 选点模式（准星/测距）下忽略：POI 热区不得拦截点图打点（用户实测反馈）。
+                if (pickMode == null) {
+                    markerEntryDraft = PlaceView(name = poiTitle, lat = poiLat, lng = poiLng, address = null)
+                    notice = null
                 }
             },
             onZoomChanged = { vm.setZoom(it) },
@@ -534,41 +841,126 @@ fun GeoScreen(
             northResetTick = northResetTick,
             modifier = Modifier.fillMaxSize(),
         )
-        // 暗色适配蒙层：夜间瓦片（MAP_TYPE_NIGHT）已从瓦片层转暗，轻罩 10% 仅统一色温。
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(AppPalette.surface.copy(alpha = 0.10f)),
-        )
-        // 比例尺（左下，对齐基线 _buildScaleBar）：墨卡托换算取整到 1/2/5×10ⁿ；
-        // 悬浮于折叠面板上方（面板折叠档 220dp）。
+        // 暗色适配蒙层已移除（2026-12-22 用户反馈「刚进入地图被加了一层蒙版」）：
+        // MAP_TYPE_NIGHT 未在模拟器生效时，10% surface 罩层即成纯压暗；夜间转暗
+        // 已由瓦片层承担（AmapMapCanvas.mapType = MAP_TYPE_NIGHT），无需二次罩层。
+        // 底部悬浮元素（比例尺/浮钮列）跟随面板档位：隐藏档沉底（地图沉浸）、
+        // peek 档上移到面板顶之上；展开档不抬升——由面板按 z 序覆盖（表单模式
+        // 地图控件无意义，经典行为）。键盘弹起 Box 收缩时若按展开档抬升，
+        // 负空间会把浮钮顶出屏幕顶部（2026-11-14 真机截屏发现的布局溢出）。
+        val panelOffset = if (panelLevel == PanelLevel.HIDDEN) 0.dp else AppDimens.space96
+        // 比例尺（左下，对齐基线 _buildScaleBar）：墨卡托换算取整到 1/2/5×10ⁿ。
         ScaleBar(
             mapLat = lat.toDoubleOrNull() ?: 39.9042,
             zoom = zoom,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = AppDimens.space12, bottom = AppDimens.space220 + AppDimens.space12),
+                .navigationBarsPadding()
+                .padding(start = AppDimens.space12, bottom = panelOffset + AppDimens.space12),
         )
-        // 右下浮钮列：悬浮于折叠面板上方（面板展开档时被面板覆盖——表单模式地图控件无意义，经典行为）。
-        Column(
-            verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = AppDimens.space12, bottom = AppDimens.space220 + AppDimens.space12),
-        ) {
-            RoundIconButton(Icons.Filled.LocationOn, "我的位置") { locateMe() }
-            RoundIconButton(Icons.Filled.KeyboardArrowUp, "指北重置") {
-                northResetTick++
-                readCompass()
-            }
-            RoundIconButton(Icons.Filled.Add, "放大") {
-                vm.setZoom((zoom + 1f).coerceAtMost(18f))
-            }
-            RoundIconButton(Icons.Filled.KeyboardArrowDown, "缩小") {
-                vm.setZoom((zoom - 1f).coerceAtLeast(3f))
-            }
-        }
+        // 右下浮钮列（2026-11-14 收敛 + 图标语义）：「我的位置」退役——地图已常驻蓝点
+        // + 呼吸光圈，标签「我的位置」与动作「重新居中」三重错位；方向族箭头退役
+        // （上箭头≠指北、下箭头≠缩小），罗盘针/加减对，图标即动作本身。
+        // 准星打点模式（geo S1）：隐藏其他浮钮防误触（§4.5 交互裁决）。
+        // 面板展开档时浮钮列被面板覆盖——表单模式地图控件无意义，经典行为。
+        GeoFloatingControls(
+            pickMode = pickMode,
+            measureView = measureView,
+            measurePointCount = measurePoints.size,
+            panelOffset = panelOffset,
+            onCancelMeasure = { setPickMode("measure") },
+            onClearMeasure = { measurePoints = emptyList(); measureView = null },
+            onSaveMeasure = { saveCurrentMeasure() },
+            onExitSketch = { setPickMode("sketch") },
+            onRecordTrack = {
+                // 录制入口（geo S2）：track_start 经 dispatchUser（单开互斥校验在 Actor），
+                // 成功即拉起前台采集服务；失败（重复开）回 notice 不静默。
+                // 权限守卫（§4.2 fail-closed）：location FGS 在 Android 14 要求运行时
+                // 定位权限已授予——未授权拒录并提示，不伪造轨迹也不让服务崩。
+                val granted = context.checkSelfPermission(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    notice = "轨迹录制需要定位权限（先在顶部提示条授权）"; noticeOk = false
+                } else {
+                    val r = trackPort.start()
+                    if (r.ok) {
+                        TrackRecordingSession.state = TrackRecordingSession.State.RECORDING
+                        notice = "轨迹录制已开始"; noticeOk = true
+                    } else {
+                        notice = "${r.errorCode}：${r.message}"; noticeOk = false
+                    }
+                }
+            },
+            onRelocate = {
+                // 重新居中（2026-12-24 用户裁决：准星打点退役，浮钮换回定位入口）：
+                // 已有定位点直接回相机，没有则触发一次定位。
+                if (myLat != null && myLng != null) {
+                    vm.setLat(myLat!!)
+                    vm.setLng(myLng!!)
+                } else {
+                    locateMe()
+                }
+            },
+            onSketch = { setPickMode("sketch") },
+            onMeasure = { setPickMode("measure") },
+            onNorthReset = { northResetTick++; readCompass() },
+            onZoomIn = { vm.setZoom((zoom + 1f).coerceAtMost(18f)) },
+            onZoomOut = { vm.setZoom((zoom - 1f).coerceAtLeast(3f)) },
+            onPhotoLayer = { togglePhotoLayer() },
+            onLayers = { showLayersPanel = true },
+        )
+        GeoTrackOverlay(
+            active = sessionState != TrackRecordingSession.State.IDLE,
+            sessionState = sessionState,
+            sessionDistance = sessionDistance,
+            sessionPoints = sessionPoints,
+            sessionElapsed = sessionElapsed,
+            panelOffset = panelOffset,
+            showUnclosed = pickMode != "measure",
+            unclosedTrack = unclosedTrack,
+            onPauseResume = {
+                if (sessionState == TrackRecordingSession.State.RECORDING) trackPort.pause() else trackPort.resume()
+            },
+            onStamp = {
+                // 顺手打点（geo S2）：就地弹框，保存自动带当前 trackId 关联（onAdd 回调侧取会话态）。
+                myLat?.let { mLat -> myLng?.let { mLng -> openMarkerDraftWithGeocode(mLat.toDouble(), mLng.toDouble()) } }
+            },
+            onStop = {
+                val r = trackPort.stop()
+                if (r.ok) {
+                    TrackRecordingSession.reset()
+                    notice = "轨迹已保存"; noticeOk = true
+                } else {
+                    notice = "${r.errorCode}：${r.message}"; noticeOk = false
+                }
+            },
+            onResumeTrack = { t ->
+                // 恢复语义按遗留状态分派：PAUSED 走 track_resume（经网关）；
+                // RECORDING（进程被杀遗留）本就是录制态，直接重拉采集服务续采。
+                if (t.status == TrackStatus.PAUSED) {
+                    val r = trackPort.resume()
+                    if (!r.ok) {
+                        notice = "${r.errorCode}：${r.message}"; noticeOk = false
+                        return@GeoTrackOverlay
+                    }
+                }
+                TrackRecordingSession.state = TrackRecordingSession.State.RECORDING
+                TrackRecordingSession.openTrackId = t.id
+                TrackRecordingService.start(context)
+            },
+            onSaveTrack = { t ->
+                val r = trackPort.stop()
+                if (r.ok) {
+                    notice = "轨迹已保存"; noticeOk = true
+                    TrackRecordingSession.reset()
+                }
+            },
+            onDeleteTrack = { t ->
+                trackPort.delete(t.id)
+                TrackRecordingSession.reset()
+            },
+        )
         // 左上返回浮钮（替代 PageHeader——地图页无标题无副标）。
         if (showBack) {
             RoundIconButton(
@@ -576,18 +968,465 @@ fun GeoScreen(
                 "返回",
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .statusBarsPadding()
                     .padding(AppDimens.space12),
             ) { onBack() }
         }
-        // 顶部悬浮层：状态胶囊 + 权限引导卡（有话才出现）。
+        // 顶部悬浮层：状态胶囊 + 权限引导卡（有话才出现）——组合抽离至 GeoTopOverlay。
+        GeoTopOverlay(
+            statusText = statusText,
+            mapBearing = mapBearing,
+            pickActive = pickMode != null,
+            onExitPick = { pickMode = null },
+            notice = notice,
+            noticeOk = noticeOk,
+        )
+        // 底部功能面板浮层（安静纸面 spec §5）：沉底浮于地图之上，非分栏；
+        // 展开状态受搜索门面/次级入口驱动（requestedExpanded 路由）。
+        PanelScaffold(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            // 统一壳（ADR-20261115-1）：档位状态机/拖拽/Back 分级/清焦点全部内化到壳，
+            // 接入方只注入超折叠细栏（搜索字段）与展开档内容（图标行 + 功能卡）。
+            fullHeightPx = geoBoxHeightPx,
+            levelRequest = panelLevel,
+            onLevelChange = { panelLevel = it },
+            collapsedBar = {
+                // 搜索门面（spec §5）：门面即真搜索框——所见即所输；聚焦全选旧词 + 展开面板；
+                // 防抖自动搜索（500ms 停顿即搜），IME 搜索键仅作立即触发加速器。
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("搜索地点 / 地址", style = AppType.compact, color = AppPalette.textMuted) },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = AppPalette.textMuted, modifier = Modifier.size(AppDimens.space20))
+                    },
+                    singleLine = true,
+                    textStyle = AppType.compact.copy(color = AppPalette.onSurface),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        // 跨 tab 搜索（用户反馈）：提交即切回搜索 tab 显示结果——
+                        // 否则切到其它功能 tab 后搜索提交无可见反馈，搜索形同失效。
+                        vm.setTab("search")
+                        if (query.text.isNotBlank()) runSearch(query.text.trim())
+                    }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged {
+                            if (it.isFocused) {
+                                // 聚焦全选旧词：直接打字即替换，消掉「旧词尾+新词」拼接。
+                                query = query.copy(selection = TextRange(0, query.text.length))
+                                vm.setTab("search")
+                                panelLevel = PanelLevel.EXPANDED
+                            }
+                        }
+                        .focusRequester(searchFocus)
+                        .testTag("geo_search_field"),
+                )
+            },
+        ) {
+            // 次级入口行（expandedContent 档位语义：仅展开/全屏档组合，细栏档自动缺席）；
+            // 入口不砍——搜索框聚焦即升档，或把手上拖。
+            Spacer(Modifier.height(AppDimens.space8))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for ((label, key, icon) in SECONDARY_ENTRIES) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClickLabel = label) {
+                                vm.setTab(key)
+                                panelLevel = PanelLevel.EXPANDED
+                            }
+                            .padding(vertical = AppDimens.space4),
+                    ) {
+                        Icon(icon, contentDescription = null, tint = if (tab == key) AppPalette.l1Info else AppPalette.onSurfaceVariant, modifier = Modifier.size(AppDimens.space20))
+                        Text(label, style = AppType.micro, color = if (tab == key) AppPalette.l1Info else AppPalette.textMuted)
+                    }
+                }
+            }
+            AppDivider()
+            // 功能卡片区（expandedContent 档位语义：细栏档只露门面，卡片仅展开/全屏档）。
+            val currentFavoriteNotice = favoriteNotice
+            if (currentFavoriteNotice != null) {
+                Text(currentFavoriteNotice, style = AppType.micro, color = AppPalette.textMuted)
+            }
+            when (tab) {
+                "search" -> GeoSearchCard(
+                    view = searchView,
+                    loading = searching,
+                    onPick = { place -> pick(place) },
+                    onFavorite = { place ->
+                        // 收藏此地点（2026-12-22 裁决：收藏只在地图触发）：搜索结果直接弹
+                        // 收藏框预填名称/地址/坐标，与地图长按/POI 点击共用同一弹框。
+                        markerEntryDraft = place
+                        notice = null
+                    },
+                )
+                "favorite" -> GeoMarkerCard(
+                    markers = markers,
+                    groups = groups,
+                    hiddenGroups = hiddenGroups,
+                    hiddenCategories = hiddenCategories,
+                    onToggleGroup = { id ->
+                        hiddenGroups = if (id in hiddenGroups) hiddenGroups - id else hiddenGroups + id
+                    },
+                    soloGroupId = soloGroupId,
+                    onSoloGroup = { soloGroupId = it },
+                    soloCategoryId = soloCategory,
+                    onSoloCategory = { soloCategory = it },
+                    onToggleCategory = { name ->
+                        hiddenCategories = if (name in hiddenCategories) hiddenCategories - name else hiddenCategories + name
+                    },
+                    lat = lat,
+                    lng = lng,
+                    draft = favoriteDraft,
+                    draftSource = favoriteDraftSource,
+                    onUseCurrentPick = {
+                        val latValue = lat.toDoubleOrNull()
+                        val lngValue = lng.toDoubleOrNull()
+                        if (latValue != null && lngValue != null) {
+                            favoriteDraft = PlaceView(name = "", lat = latValue, lng = lngValue, address = null)
+                            favoriteDraftSource = "map"
+                        }
+                    },
+                    onAdd = { name, latValue, lngValue, category, groupId, note, force ->
+                        val r = markerPort.add(name, latValue, lngValue, category, note, groupId, force)
+                        refreshMarkers()
+                        r
+                    },
+                    onUpdate = { id, fields ->
+                        val r = markerPort.update(id, fields)
+                        refreshMarkers()
+                        r
+                    },
+                    onDelete = { id ->
+                        val r = markerPort.delete(id)
+                        refreshMarkers()
+                        r
+                    },
+                    onGroupAdd = { name ->
+                        val r = markerPort.groupAdd(name)
+                        refreshMarkers()
+                        r
+                    },
+                    onPick = { pickLat, pickLng, name ->
+                        vm.setLat(pickLat.toString())
+                        vm.setLng(pickLng.toString())
+                        pickedPoint = true
+                        notice = if (name.isNotBlank()) "已选点：$name" else null
+                    },
+                    myLocation = if (myLat != null && myLng != null) {
+                        Pair(myLat!!.toDouble(), myLng!!.toDouble())
+                    } else null,
+                )
+                // 测距 tab（2026-12-25）：离线地图管理；图层开关唯一入口 = 浮钮 Layers 弹窗；
+                // 行程 tab 已退役（2026-12-24 行程功能整体移除）。
+                "measure" -> Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space12)) {
+                    GeoOfflineMapCard(port = offlineMapPort)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 比例尺（对齐基线 _buildScaleBar）：墨卡托每像素米数换算 80dp 目标宽，
+ * 距离取整到 1/2/5×10ⁿ 后反算条宽；纯展示（不拦截手势）。
+ */
+private const val SCALE_BAR_TARGET_DP = 80f
+
+/**
+ * 删除确认三连弹框（标记/画线/测距）：从 GeoScreen 主体抽离（性能调优拆分）。
+ * 纯展示组件——删除动作与 notice 置位由调用方回调承载，本组件不碰端口。
+ */
+@Composable
+private fun GeoDeleteDialogs(
+    pendingMarker: GeoMarker?,
+    pendingSketchId: String?,
+    pendingMeasureId: String?,
+    sketches: List<SavedSketch>,
+    measures: List<SavedMeasure>,
+    onDismissMarker: () -> Unit,
+    onConfirmDeleteMarker: (GeoMarker) -> Unit,
+    onDismissSketch: () -> Unit,
+    onConfirmDeleteSketch: (String) -> Unit,
+    onDismissMeasure: () -> Unit,
+    onConfirmDeleteMeasure: (String) -> Unit,
+) {
+    pendingSketchId?.let { doomedId ->
+        // 点线删除确认（自由标注③）：地图上点中画线即弹，确认后走 dispatchUser 删除。
+        val doomed = sketches.firstOrNull { it.id == doomedId }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismissSketch,
+            title = { Text("删除画线") },
+            text = { Text(doomed?.let { "删除这根画线（${it.lengthText.ifEmpty { "未计长" } }）？" } ?: "删除这根画线？") },
+            confirmButton = {
+                TextButton(onClick = { onConfirmDeleteSketch(doomedId) }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissSketch) { Text("取消") }
+            },
+        )
+    }
+    pendingMeasureId?.let { doomedId ->
+        // 点线删除确认（测距图层化）：与画线同口径，确认后走 dispatchUser 删除。
+        val doomed = measures.firstOrNull { it.id == doomedId }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismissMeasure,
+            title = { Text("删除测距") },
+            text = { Text(doomed?.let { "删除这根测距线（${it.distanceText}）？" } ?: "删除这根测距线？") },
+            confirmButton = {
+                TextButton(onClick = { onConfirmDeleteMeasure(doomedId) }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissMeasure) { Text("取消") }
+            },
+        )
+    }
+    pendingMarker?.let { doomed ->
+        // 删除确认（写门禁同构：写路径组装命令交 dispatchUser，UI 不碰 store 写）。
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismissMarker,
+            title = { Text("删除标记") },
+            text = { Text("删除「${doomed.name}」？删除后不可恢复。") },
+            confirmButton = {
+                TextButton(onClick = { onConfirmDeleteMarker(doomed) }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissMarker) { Text("取消") }
+            },
+        )
+    }
+}
+
+/**
+ * 右下浮钮列 + 测距/画线态底栏：从 GeoScreen 主体抽离（性能调优拆分）。
+ * pickMode = null 时渲染主按钮列；measure/sketch 档渲染各自的操作底栏。
+ */
+@Composable
+private fun BoxScope.GeoFloatingControls(
+    pickMode: String?,
+    measureView: GeoView?,
+    measurePointCount: Int,
+    panelOffset: androidx.compose.ui.unit.Dp,
+    onCancelMeasure: () -> Unit,
+    onClearMeasure: () -> Unit,
+    onSaveMeasure: () -> Unit,
+    onExitSketch: () -> Unit,
+    onRecordTrack: () -> Unit,
+    onRelocate: () -> Unit,
+    onSketch: () -> Unit,
+    onMeasure: () -> Unit,
+    onNorthReset: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onPhotoLayer: () -> Unit,
+    onLayers: () -> Unit,
+) {
+    if (pickMode == "measure") {
+        // 测距打点态底栏（2026-12-24 用户需求：打完直接保存）：总距 + 保存/清除/取消就地操作，
+        // 不用再展开面板找保存按钮。面板在打点激活时已收到隐藏档（同准星模式）。
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
             modifier = Modifier
-                .align(Alignment.TopCenter)
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(top = AppDimens.space56, start = AppDimens.space12, end = AppDimens.space12),
+                .navigationBarsPadding()
+                .padding(AppDimens.space12),
         ) {
+            val mv = measureView
+            if (mv != null && mv.ok) {
+                Text(
+                    mv.distanceText,
+                    style = AppType.titleSmall,
+                    color = AppPalette.onSurface,
+                    modifier = Modifier
+                        .background(
+                            AppPalette.surfaceRaised.copy(alpha = 0.72f),
+                            RoundedCornerShape(AppDimens.space20),
+                        )
+                        .padding(horizontal = AppDimens.space12, vertical = AppDimens.space4),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onCancelMeasure,
+                    modifier = Modifier.weight(1f),
+                ) { Text("取消") }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onClearMeasure,
+                    modifier = Modifier.weight(1f),
+                ) { Text("清除") }
+                androidx.compose.material3.Button(
+                    onClick = onSaveMeasure,
+                    enabled = measurePointCount >= 2,
+                    modifier = Modifier.weight(1f),
+                ) { Text("保存") }
+            }
+        }
+    } else if (pickMode == "sketch") {
+        // 画线态底栏（自由标注③）：只有退出按钮——松手即自动保存，无需保存/清除。
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(AppDimens.space12),
+        ) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = onExitSketch,
+                modifier = Modifier.weight(1f),
+            ) { Text("退出画线") }
+        }
+    } else {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = AppDimens.space12, bottom = panelOffset + AppDimens.space12),
+        ) {
+            if (TrackRecordingSession.state == TrackRecordingSession.State.IDLE) {
+                RoundIconButton(Icons.Filled.FiberManualRecord, "录制轨迹", onClick = onRecordTrack)
+            }
+            RoundIconButton(Icons.Filled.GpsFixed, "回到当前定位位置", onClick = onRelocate)
+            // 画线入口（自由标注③）：进画线模式，地图手势禁用、覆盖层采集指迹，
+            // 松手即自动保存（RDP 抽稀在内核落库前下沉）。
+            RoundIconButton(Icons.Filled.Edit, "徒手画线（手指描画）", onClick = onSketch)
+            // 测距入口收敛到地图本体（2026-12-22 用户裁决）：点浮钮激活打点模式，点图 2 点出距离。
+            RoundIconButton(Icons.Filled.Straighten, "测距（点图打点）", onClick = onMeasure)
+            RoundIconButton(Icons.Filled.Navigation, "指北重置", onClick = onNorthReset)
+            RoundIconButton(Icons.Filled.Add, "放大", onClick = onZoomIn)
+            RoundIconButton(Icons.Filled.Remove, "缩小", onClick = onZoomOut)
+            // 照片层开关（用户裁决）：图库 GPS 照片按拍摄坐标上地图，一指切换。
+            RoundIconButton(Icons.Filled.PhotoLibrary, "照片层", onClick = onPhotoLayer)
+            RoundIconButton(Icons.Filled.Layers, "地图图层", onClick = onLayers)
+        }
+    }
+}
+
+/**
+ * 轨迹录制悬浮层：录制态胶囊（耗时/里程/点数 + 暂停/打点/结束）与
+ * 未闭合会话恢复提示条（恢复/保存/丢弃三选一）。从 GeoScreen 主体抽离（性能调优拆分）。
+ */
+@Composable
+private fun BoxScope.GeoTrackOverlay(
+    active: Boolean,
+    sessionState: TrackRecordingSession.State,
+    sessionDistance: Double,
+    sessionPoints: Int,
+    sessionElapsed: Long,
+    panelOffset: androidx.compose.ui.unit.Dp,
+    showUnclosed: Boolean,
+    unclosedTrack: GeoTrack?,
+    onPauseResume: () -> Unit,
+    onStamp: () -> Unit,
+    onStop: () -> Unit,
+    onResumeTrack: (GeoTrack) -> Unit,
+    onSaveTrack: (GeoTrack) -> Unit,
+    onDeleteTrack: (GeoTrack) -> Unit,
+) {
+    if (active) {
+        // 录制态胶囊（geo S2 §4.5）：耗时/里程/点数等宽 + 暂停/打点/结束（单色纪律零豁免——
+        // 状态点用形状区分：录制实心 onSurface / 暂停 textMuted）；贴底部安全区上方不挡主视野。
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = panelOffset + AppDimens.space12)
+                .background(
+                    AppPalette.surfaceRaised.copy(alpha = 0.85f),
+                    RoundedCornerShape(AppDimens.space20),
+                )
+                .padding(horizontal = AppDimens.space12, vertical = AppDimens.space8),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(AppDimens.space12)
+                    .background(
+                        if (sessionState == TrackRecordingSession.State.RECORDING) {
+                            AppPalette.onSurface
+                        } else {
+                            AppPalette.textMuted
+                        },
+                        RoundedCornerShape(AppDimens.space6),
+                    ),
+            )
+            Text(
+                "%02d:%02d  %s  %d 点".format(
+                    sessionElapsed / 60,
+                    sessionElapsed % 60,
+                    GeoView(ok = true, distanceMeters = sessionDistance).distanceText,
+                    sessionPoints,
+                ),
+                style = AppType.compact,
+                color = AppPalette.onSurface,
+            )
+            TextButton(onClick = onPauseResume) {
+                Text(if (sessionState == TrackRecordingSession.State.RECORDING) "暂停" else "继续")
+            }
+            TextButton(onClick = onStamp) { Text("打点") }
+            TextButton(onClick = onStop) { Text("结束") }
+        }
+    } else if (showUnclosed) {
+        // 未闭合会话恢复提示条（§4.5 非阻断）：恢复/保存/丢弃三选一，不弹全屏警报。
+        unclosedTrack?.let { t ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = panelOffset + AppDimens.space12)
+                    .background(
+                        AppPalette.surfaceRaised.copy(alpha = 0.85f),
+                        RoundedCornerShape(AppDimens.space20),
+                    )
+                    .padding(horizontal = AppDimens.space12, vertical = AppDimens.space4),
+            ) {
+                Text(
+                    "上次轨迹（${t.title}）未结束",
+                    style = AppType.micro,
+                    color = AppPalette.onSurface,
+                )
+                TextButton(onClick = { onResumeTrack(t) }) { Text("恢复", color = AppPalette.l1Info) }
+                TextButton(onClick = { onSaveTrack(t) }) { Text("保存", color = AppPalette.l1Info) }
+                TextButton(onClick = { onDeleteTrack(t) }) { Text("丢弃", color = AppPalette.danger) }
+            }
+        }
+    }
+}
+
+/**
+ * 顶部悬浮层：定位权限引导卡 + 状态胶囊（选点/定位/notice）。从 GeoScreen 主体抽离（性能调优拆分）。
+ * 空闲默认态整体不渲染（无文本且地图未旋转时无残留）。
+ */
+@Composable
+private fun GeoTopOverlay(
+    statusText: String,
+    mapBearing: Float,
+    pickActive: Boolean,
+    notice: String?,
+    noticeOk: Boolean,
+    onExitPick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = AppDimens.space12, start = AppDimens.space12, end = AppDimens.space12),
+    ) {
+        val context = androidx.compose.ui.platform.LocalContext.current
         // 定位权限被拒：给可操作的授权出口，而非只留文案死路（对齐日历页 GuidanceCard 口径）。
         val locationGranted = context.checkSelfPermission(
             android.Manifest.permission.ACCESS_FINE_LOCATION,
@@ -604,218 +1443,64 @@ fun GeoScreen(
             )
         }
 
-        // 顶部状态胶囊：空闲默认态整体不渲染（调试坐标/方位文本已砍除）——
-        // 无文本且地图未旋转时空胶囊残留一圈底色，直接隐藏。
+        // 顶部状态胶囊：无文本且地图未旋转时空胶囊残留一圈底色，直接隐藏。
         if (statusText.isNotBlank() || abs(mapBearing) >= 0.5f) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
-                modifier = Modifier
-                    .background(
-                        AppPalette.surfaceRaised.copy(alpha = 0.72f),
-                        RoundedCornerShape(AppDimens.space20),
-                    )
-                    .border(
-                        AppDimens.borderWidth,
-                        AppPalette.hairline,
-                        RoundedCornerShape(AppDimens.space20),
-                    )
-                    .clickable(
-                        enabled = pickMode != null,
-                        onClickLabel = "退出选点模式",
-                        role = Role.Button,
-                    ) { pickMode = null }
-                    .padding(horizontal = AppDimens.space12, vertical = AppDimens.space8),
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Filled.LocationOn, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space16))
-                // 指北针：随相机 bearing 旋转（200ms 缓动，禁 Spring，对齐基线 _buildCompass 口径）
-                // ——地图未旋转（|bearing| < 0.5°）时隐藏，旋转态才出现；方位文本仍来自磁力计。
-                val needle by animateFloatAsState(-mapBearing, tween(200))
-                if (abs(mapBearing) >= 0.5f) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowUp,
-                        contentDescription = "地图已旋转 ${"%.0f".format(mapBearing)}°，可用「指北重置」复位",
-                        tint = when {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
+                    modifier = Modifier
+                        .background(
+                            AppPalette.surfaceRaised.copy(alpha = 0.72f),
+                            RoundedCornerShape(AppDimens.space20),
+                        )
+                        .border(
+                            AppDimens.borderWidth,
+                            AppPalette.hairline,
+                            RoundedCornerShape(AppDimens.space20),
+                        )
+                        .clickable(
+                            enabled = pickActive,
+                            onClickLabel = "退出选点模式",
+                            role = Role.Button,
+                        ) { onExitPick() }
+                        .padding(horizontal = AppDimens.space12, vertical = AppDimens.space8),
+                ) {
+                    Icon(Icons.Filled.LocationOn, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space16))
+                    // 指北针：随相机 bearing 旋转（200ms 缓动，禁 Spring，对齐基线 _buildCompass 口径）
+                    // ——地图未旋转（|bearing| < 0.5°）时隐藏，旋转态才出现；方位文本仍来自磁力计。
+                    val needle by animateFloatAsState(-mapBearing, tween(200))
+                    if (abs(mapBearing) >= 0.5f) {
+                        Icon(
+                            Icons.Filled.KeyboardArrowUp,
+                            contentDescription = "地图已旋转 ${"%.0f".format(mapBearing)}°，可用「指北重置」复位",
+                            tint = when {
+                                notice != null && !noticeOk -> AppPalette.danger
+                                else -> AppPalette.l1Info
+                            },
+                            modifier = Modifier.size(AppDimens.space16).graphicsLayer { rotationZ = needle },
+                        )
+                    }
+                    // notice 在显示时分色：失败 danger / 成功 l1Ok，其他常态色（成功与失败不再同色混淆）。
+                    Text(
+                        statusText,
+                        style = AppType.compact,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = when {
                             notice != null && !noticeOk -> AppPalette.danger
-                            else -> AppPalette.l1Info
+                            notice != null && noticeOk -> AppPalette.l1Ok
+                            else -> AppPalette.onSurface
                         },
-                        modifier = Modifier.size(AppDimens.space16).graphicsLayer { rotationZ = needle },
                     )
                 }
-                // notice 在显示时分色：失败 danger / 成功 l1Ok，其他常态色（成功与失败不再同色混淆）。
-                Text(
-                    statusText,
-                    style = AppType.compact,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = when {
-                        notice != null && !noticeOk -> AppPalette.danger
-                        notice != null && noticeOk -> AppPalette.l1Ok
-                        else -> AppPalette.onSurface
-                    },
-                )
-            }
-        }
-        }
-        }
-        // 底部功能面板浮层（安静纸面 spec §5）：沉底浮于地图之上，非分栏；
-        // 展开状态受搜索门面/次级入口驱动（requestedExpanded 路由）。
-        BottomSheetPanel(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            collapsedHeight = AppDimens.space220,
-            expandedHeight = AppDimens.space420,
-            requestedExpanded = sheetExpanded,
-            onExpandedChange = { sheetExpanded = it },
-        ) {
-            // 搜索门面（spec §5）：门面即真搜索框——所见即所输；聚焦全选旧词 + 展开面板；
-            // 防抖自动搜索（500ms 停顿即搜），IME 搜索键仅作立即触发加速器。
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("搜索地点 / 地址", style = AppType.compact, color = AppPalette.textMuted) },
-                leadingIcon = {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = AppPalette.textMuted, modifier = Modifier.size(AppDimens.space20))
-                },
-                singleLine = true,
-                textStyle = AppType.compact.copy(color = AppPalette.onSurface),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    // 跨 tab 搜索（用户反馈）：提交即切回搜索 tab 显示结果——
-                    // 否则切到其它功能 tab 后搜索提交无可见反馈，搜索形同失效。
-                    vm.setTab("search")
-                    if (query.text.isNotBlank()) runSearch(query.text.trim())
-                }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged {
-                        if (it.isFocused) {
-                            // 聚焦全选旧词：直接打字即替换，消掉「旧词尾+新词」拼接。
-                            query = query.copy(selection = TextRange(0, query.text.length))
-                            vm.setTab("search")
-                            sheetExpanded = true
-                        }
-                    }
-                    .focusRequester(searchFocus),
-            )
-            Spacer(Modifier.height(AppDimens.space8))
-            // 次级入口行（spec §5）：五功能 icon+小字一行——入口不砍，权重让位搜索。
-            Row(modifier = Modifier.fillMaxWidth()) {
-                for ((label, key, icon) in SECONDARY_ENTRIES) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(onClickLabel = label) {
-                                vm.setTab(key)
-                                sheetExpanded = true
-                            }
-                            .padding(vertical = AppDimens.space4),
-                    ) {
-                        Icon(icon, contentDescription = null, tint = if (tab == key) AppPalette.l1Info else AppPalette.onSurfaceVariant, modifier = Modifier.size(AppDimens.space20))
-                        Text(label, style = AppType.micro, color = if (tab == key) AppPalette.l1Info else AppPalette.textMuted)
-                    }
-                }
-            }
-            AppDivider()
-            // 折叠态只露门面：搜索条 face 即搜索入口，卡片内容仅展开态渲染——
-            // 否则折叠档内「门面搜索条 + 卡片输入框」同屏两个搜索框。
-            if (sheetExpanded) {
-            val currentFavoriteNotice = favoriteNotice
-            if (currentFavoriteNotice != null) {
-                Text(currentFavoriteNotice, style = AppType.micro, color = AppPalette.textMuted)
-            }
-            when (tab) {
-                "search" -> GeoSearchCard(
-                    view = searchView,
-                    loading = searching,
-                    onPick = { place -> pick(place) },
-                    onPickAsOrigin = { vm.setOrigin(it) },
-                    onPickAsDestination = { vm.setDestination(it) },
-                    onGoHere = { place ->
-                        // 到这里（spec §5 搜索直通路线）：终点=结果地，起点由 planRoute
-                        // 的「我的位置」兜底自动补齐并规划（对齐经典地图「搜到即导航」动线）。
-                        vm.setDestination(place)
-                        vm.setTab("route")
-                        planRoute()
-                        sheetExpanded = true
-                    },
-                    onFavorite = { place ->
-                        // 收藏此地点（B 方案快照来源一）：名称/地址/坐标全预填，切收藏 tab。
-                        favoriteDraft = place
-                        favoriteDraftSource = "search"
-                        vm.setTab("favorite")
-                        sheetExpanded = true
-                    },
-                )
-                "route" -> GeoRouteCard(
-                    origin = origin,
-                    destination = destination,
-                    city = routeCity,
-                    onCityChange = { vm.setRouteCity(it) },
-                    mode = routeMode,
-                    onModeChange = { vm.setRouteMode(it) },
-                    view = routeView,
-                    loading = routeLoading,
-                    onPlan = { planRoute() },
-                    onClearOrigin = { vm.setOrigin(null) },
-                    onClearDestination = { vm.setDestination(null) },
-                    onPickMode = { setPickMode("origin") },
-                    onPickModeDestination = { setPickMode("destination") },
-                )
-                "favorite" -> GeoFavoriteCard(
-                    favorites = favorites,
-                    lat = lat,
-                    lng = lng,
-                    draft = favoriteDraft,
-                    draftSource = favoriteDraftSource,
-                    onUseCurrentPick = {
-                        // 收藏当前选点（快照动作）：对图上 marker 做快照；重复点击=重取。
-                        val latValue = lat.toDoubleOrNull()
-                        val lngValue = lng.toDoubleOrNull()
-                        if (latValue != null && lngValue != null) {
-                            favoriteDraft = PlaceView(name = "", lat = latValue, lng = lngValue, address = null)
-                            favoriteDraftSource = "map"
-                        }
-                    },
-                    onAdd = { name, latValue, lngValue, folder ->
-                        writeFavorite { favoritePort.add(name, latValue, lngValue, folder) }
-                        // 保存成功即清快照（下次收藏重新取点/从搜索带入）。
-                        favoriteDraft = null
-                        favoriteDraftSource = null
-                    },
-                    onDelete = { id -> writeFavorite { favoritePort.delete(id) } },
-                    onPick = { place -> pick(place) },
-                    onOrigin = { vm.setOrigin(it) },
-                    onDestination = { vm.setDestination(it) },
-                )
-                "measure" -> GeoMeasureCard(
-                    points = measurePoints,
-                    view = measureView,
-                    pickActive = pickMode == "measure",
-                    onTogglePick = { setPickMode("measure") },
-                    onClear = {
-                        measurePoints = emptyList()
-                        measureView = null
-                        notice = null
-                    },
-                )
-            }
             }
         }
     }
 }
-
-/**
- * 比例尺（对齐基线 _buildScaleBar）：墨卡托每像素米数换算 80dp 目标宽，
- * 距离取整到 1/2/5×10ⁿ 后反算条宽；纯展示（不拦截手势）。
- */
-private const val SCALE_BAR_TARGET_DP = 80f
 
 @Composable
 private fun ScaleBar(mapLat: Double, zoom: Float, modifier: Modifier = Modifier) {
