@@ -159,8 +159,9 @@ fun WeatherCityCard(
                     )
                     view != null -> {
                         // 卡内预报档位 segmented：切档即按新天数重取本卡。
+                        // 1 天档退役（用户裁决）：摘要行已默认显示当天天气，单日档是重复信息。
                         Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-                            for (option in listOf(1, 3, 7)) {
+                            for (option in listOf(3, 7)) {
                                 FilterChip(
                                     selected = days == option,
                                     onClick = { onDaysChange(option) },
