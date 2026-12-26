@@ -68,7 +68,9 @@ class CalendarPort(
         if (month !in 1..12) return emptyList()
         return MarkerMath.monthGrid(year, month, firstDayOfWeek, holidays, emptyList()).map { cell ->
             val parsed = DateMath.parseDate(cell.date)
-            val entry = holidays.between(cell.date, cell.date).firstOrNull()
+            // badge == none ⟺ 该日无节假日/调休条目（badge 由同源 between 派生），可跳过外层重复
+            // between——组合源（ICS 优先、内置表回落）的逐日语义不变；整段批量查询对组合源不等价，故不采用。
+            val entry = if (cell.badge == "none") null else holidays.between(cell.date, cell.date).firstOrNull()
             val term = cell.solarTerm ?: ""
             CalendarDayCell(
                 date = cell.date,

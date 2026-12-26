@@ -59,3 +59,9 @@ local.properties
 
 # 临时 SDK 反编译副本（调试期 inspect 用，非源码）
 .tmp-sdk-src/
+
+# 调试期临时产物（截图/脚本/中间文本，非源码不入库）
+.tmp/
+.tmp_bp.txt
+.tmp_bt.txt
+.tmp_sweep_result.txt

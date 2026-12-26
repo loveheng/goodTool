@@ -71,13 +71,22 @@ class TypeGuardTest {
     @Test
     fun `T3 UI 层禁 import Repository 与 Store 服务存储类型`() {
         val violations = mutableListOf<String>()
+        // 按完整包名判定：只拦项目内 core.service（以及顶层同族）的存储/仓库/Actor 类型，
+        // 不误伤平台类（如 android.provider.MediaStore 以 "Store" 结尾纯属命名巧合）。
+        val bannedPrefixes = setOf(
+            "com.goodhub.goodtools.core.service.",
+            "com.goodhub.goodtools.core.ports.",
+        )
         ktFiles(appSrc).filter { !isUiExempt(it) }.forEach { f ->
             f.readLines().forEachIndexed { idx, line ->
                 val t = line.trim()
                 if (!t.startsWith("import ")) return@forEachIndexed
-                val symbol = t.removePrefix("import ").trim().removeSuffix(".*").substringAfterLast('.')
-                val bad = symbol.endsWith("Repository") || symbol.endsWith("Store") || symbol.endsWith("Actor")
-                if (bad) violations += "${f.path}:${idx + 1}: $t（Compose UI 禁直调 Repository/Store，读走 typed Port 快照、写走 dispatchUser）"
+                val fqcn = t.removePrefix("import ").trim().removeSuffix(".*")
+                if (bannedPrefixes.none { fqcn.startsWith(it) }) return@forEachIndexed
+                val symbol = fqcn.substringAfterLast('.')
+                if (symbol.endsWith("Repository") || symbol.endsWith("Store") || symbol.endsWith("Actor")) {
+                    violations += "${f.path}:${idx + 1}: $t（Compose UI 禁直调 Repository/Store，读走 typed Port 快照、写走 dispatchUser）"
+                }
             }
         }
         assertEquals(emptyList<String>(), violations, "T3 Repository 直调违例：\n" + violations.joinToString("\n"))

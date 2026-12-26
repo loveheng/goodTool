@@ -53,16 +53,23 @@ fun buildGeoTool(
     http: GeoHttpProvider,
     webKeyReader: (() -> String?)? = null,
     secretReader: (() -> String?)? = null,
+    /** 写门禁网关（trip-plan S1）：注入后启用 marker/group W 档子操作；null = 纯 R 档。 */
+    writeGateway: com.goodhub.goodtools.core.action.CommandGateway? = null,
+    markerStore: com.goodhub.goodtools.core.service.GeoMarkerStore? = null,
+    /** 轨迹 Actor（geo S2）：注入后启用 track_* 8 子操作；null = 不挂载。 */
+    trackActors: com.goodhub.goodtools.core.service.GeoTrackActors? = null,
 ): CategoryTool {
     val cat = CategoryTool(
         categoryName = "geo",
         categoryDescription = "地理与地图：当前定位（GPS 优先，无权限回退 IP 定位）/ 正逆地理编码 / POI 检索" +
-            "（城市关键字 + 周边检索）/ 多模态路径规划 / 静态图 / 指南针 / 测距。" +
+            "（城市关键字 + 周边检索）/ 多模态路径规划 / 静态图 / 指南针 / 测距 / 地图标记管理。" +
             "入参坐标可用 coordSystem 声明 WGS84|GCJ02（GPS 原生默认 WGS84），内核在调用高德前统一归一化到 GCJ-02。",
-        commandGateway = null,
+        commandGateway = writeGateway,
         visibility = ToolVisibility.SHARED,
-        // SDK 0.2.0 annotations：全部子操作（定位/检索/规划/静态图）均为只读查询。
-        readOnlyHint = true,
+        // SDK 0.2.0 annotations：未注入标记 store 时全只读；注入后 marker/group CRUD
+        // 为 W 档混合域——destructiveHint 替代 readOnlyHint（对齐 system_pim 口径）。
+        readOnlyHint = markerStore == null,
+        destructiveHint = markerStore != null,
     )
     cat.register(GeoCurrentSub(sensor, http))
     cat.register(GeoIpLocateSub(http))
@@ -73,6 +80,30 @@ fun buildGeoTool(
     cat.register(GeoSearchPoiSub(http))
     cat.register(GeoRouteSub(http))
     cat.register(GeoStaticMapSub(webKeyReader, secretReader))
+    if (markerStore != null && writeGateway != null) {
+        // trip-plan S1：标记读直连 store（R），CRUD 走网关（W，校验下沉 GeoMarkerActors）。
+        cat.register(GeoMarkerListSub(markerStore))
+        cat.register(MarkerAddSub())
+        cat.register(MarkerUpdateSub())
+        cat.register(MarkerDeleteSub())
+        cat.register(GroupAddSub())
+        cat.register(GroupUpdateSub())
+        cat.register(GroupDeleteSub())
+        // geo S1：本地检索（search 全文子串 / near 距离排序），纯本地算不依赖网络。
+        cat.register(GeoMarkerSearchSub(markerStore))
+        cat.register(GeoMarkerNearSub(markerStore))
+        // geo S2：轨迹录制 8 action（trackActors 注入即注册；未注入 = 无轨迹能力）。
+        trackActors?.let { a ->
+            cat.register(TrackStartSub(a))
+            cat.register(TrackStopSub(a))
+            cat.register(TrackPauseSub(a))
+            cat.register(TrackResumeSub(a))
+            cat.register(TrackDeleteSub(a))
+            cat.register(GeoTrackListSub(a))
+            cat.register(GeoTrackGetSub(a))
+            cat.register(GeoTrackExportSub(a))
+        }
+    }
     return cat
 }
 

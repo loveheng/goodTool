@@ -12,11 +12,16 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
+import com.amap.api.maps.MapsInitializer
 
 class GoodToolsApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 高德隐私合规（2026-12-22 换完整版 3D SDK）：完整版强制要求任何 SDK 接口调用前
+        // 先声明隐私政策，否则 errorCode 555570 拒绝初始化（地图瓦片空白，模拟器复现）。
+        MapsInitializer.updatePrivacyShow(this, true, true)
+        MapsInitializer.updatePrivacyAgree(this, true)
         registerActivityLifecycleCallbacks(activityTracker)
         // R2 自更新：PackageInstaller 会话 commit 的结果回执（状态只进日志）。
         UpdateInstaller.registerStatusReceiver(this)

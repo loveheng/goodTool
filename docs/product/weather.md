@@ -57,17 +57,16 @@ flowchart LR
 - **缺省回退链**：`lat/lng` 与 `city` 皆为空时，按「缺省回退链（Fallback Chain）」逐级回退至 `weather_location` → `geo_current`，全部缺失才返回 `ERR_LOCATION_UNAVAILABLE`（不再跳过设置项）。
 - 与日历联动：Agent 执行「本周日程 + 出行建议」时通常 `days=7`，结合日历事件、预警与降水判断。
 
-### `weather_air` / `weather_indices` / `weather_astronomy` / `weather_minutely`（域深化四件，2026-10-24 起）
+### `weather_air`（域深化件，2026-10-24 起；indices/astronomy/minutely 已淘汰）
 
 | action | 档 | 入参 | 出参 | 职责 |
 |---|---|---|---|---|
 | `weather_air` | R | `{city?, lat?, lng?}` | `{success, city?, updateTime?, air?: {aqi, category, primary?, pm10?, pm2p5?, no2?, so2?, co?, o3?}, isCached}` | 实时空气质量 AQI（`/v7/air/now`） |
-| `weather_indices` | R | `{city?, lat?, lng?, days?: int(1\|3), type?: string}` | `{success, city?, updateTime?, indices: [{date, type, name, level, category, text}], isCached}` | 生活指数（`/v7/indices/1d\|3d`；`type` 为数字或逗号分隔多值，缺省省略由和风默认） |
-| `weather_astronomy` | R | `{city?, lat?, lng?, date?: "YYYY-MM-DD"}` | `{success, city?, updateTime?, solar?: {sunrise, sunset, ...}, isCached}` | 日出日落（`/v7/astronomy/solar`；`date` 缺省设备今日） |
-| `weather_minutely` | R | `{city?, lat?, lng?}` | `{success, city?, updateTime?, summary?, minutely: [{fxTime, precip}], isCached}` | 分钟级降水未来 2h 序列与文案总结（`/v7/minutely/5m`） |
 
-- 四者共用 `weather_forecast` 的位置解析回退链、传输层硬性约束、配额护栏（singleflight/串行节流/429 冷却）与 TTL 缓存——**独立键位**（`air:`/`idx:`/`solar:`/`min:` 前缀），不与预报缓存互相命中；缓存回放同样标 `isCached`。
+- `weather_air` 共用 `weather_forecast` 的位置解析回退链、传输层硬性约束、配额护栏（singleflight/串行节流/429 冷却）与 TTL 缓存——**独立键位**（`air:` 前缀），不与预报缓存互相命中；缓存回放同样标 `isCached`。
 - 端点不在账号权限/配额内时按同一错误模型返回结构化失败（fail-closed，不静默空）。
+
+> **淘汰记录（2026-12-25）**：`weather_indices` / `weather_astronomy` / `weather_minutely` 三个 action 从 MCP 工具面移除——AI 对话场景低频（生活指数/日出日落可由预报推演，分钟级降水接口账号常缺权限），且 `:app` UI 无引用。Provider 端口（`indices/astronomy/minutely`）保留不删，恢复只需重挂 Sub + 注册。
 
 ### 缺省回退链（Fallback Chain）
 

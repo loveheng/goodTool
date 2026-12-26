@@ -92,19 +92,43 @@ class ToolFaceAssemblyTest {
     }
 
     @Test
-    fun `action 合计 33 项（math 4 加 geo 9 加 weather 5 加 pim 15）与矩阵闭环`() {
+    fun `action 合计 50 项（math 4 加 geo 26 加 weather 5 加 pim 15）与矩阵闭环`() {
         assertEquals(
             listOf("calc_eval", "unit_convert", "unit_list", "list_stats"),
             actionsOf("math_utility"),
         )
-        assertEquals(9, actionsOf("geo").size)
+        assertEquals(26, actionsOf("geo").size)
+        assertTrue(
+            actionsOf("geo").containsAll(
+                listOf(
+                    "geo_current", "geo_route",
+                    "marker_add", "marker_update", "marker_delete", "marker_list",
+                    "group_add", "group_update", "group_delete",
+                ),
+            ),
+        )
+        assertTrue(
+            actionsOf("geo").containsAll(
+                listOf(
+                    "geo_current", "geo_route",
+                    "marker_add", "marker_update", "marker_delete", "marker_list",
+                    "group_add", "group_update", "group_delete",
+                ),
+            ),
+        )
+        assertTrue(
+            actionsOf("geo").containsAll(
+                listOf(
+                    "geo_current", "geo_route",
+                    "marker_add", "marker_update", "marker_delete", "marker_list",
+                    "group_add", "group_update", "group_delete",
+                ),
+            ),
+        )
         assertEquals(
             listOf(
                 "weather_air",
-                "weather_astronomy",
                 "weather_forecast",
-                "weather_indices",
-                "weather_minutely",
             ),
             actionsOf("weather").sorted(),
         )
@@ -143,19 +167,22 @@ class ToolFaceAssemblyTest {
     }
 
     @Test
-    fun `annotations 下发 三只读域标 readOnlyHint system_pim 标 destructiveHint`() {
+    fun `annotations 下发 math weather 标 readOnlyHint geo pim 读写混合标 destructiveHint`() {
         // SDK 0.2.0 annotations（MCP 标准 hint）：仅 true 时下发（false 缺席）。漏发即宿主无从区分读写。
+        // trip-plan S1 起 geo 含 marker/group W 档子操作 → 读写混合（destructiveHint，对齐 system_pim）。
         val byName = face().schemas().associateBy { it["name"] as String }
-        for (name in listOf("math_utility", "geo", "weather")) {
+        for (name in listOf("math_utility", "weather")) {
             @Suppress("UNCHECKED_CAST")
             val ann = byName[name]!!["annotations"] as Map<String, Any?>
             assertEquals(true, ann["readOnlyHint"], "$name 未标 readOnlyHint")
             assertFalse(ann.containsKey("destructiveHint"), name)
         }
-        @Suppress("UNCHECKED_CAST")
-        val pim = byName["system_pim"]!!["annotations"] as Map<String, Any?>
-        assertEquals(true, pim["destructiveHint"], "system_pim 未标 destructiveHint")
-        assertFalse(pim.containsKey("readOnlyHint"), "system_pim 含 W 档写子操作，不得声明只读")
+        for (name in listOf("geo", "system_pim")) {
+            @Suppress("UNCHECKED_CAST")
+            val ann = byName[name]!!["annotations"] as Map<String, Any?>
+            assertEquals(true, ann["destructiveHint"], "$name 未标 destructiveHint")
+            assertFalse(ann.containsKey("readOnlyHint"), "$name 含 W 档写子操作，不得声明只读")
+        }
     }
 
     // ---------------- 派发闭环 ----------------

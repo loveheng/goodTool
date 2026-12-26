@@ -241,6 +241,9 @@ class CategoryTool(
         subs[a.name] = a
     }
 
+    /** action 枚举清单（含参数签名行），随 MISSING_ACTION 等错误反馈给 LLM 提速自纠（G1 逆向补偿）。 */
+    fun actionEnumHint(): String = subs.values.joinToString("；") { it.paramSignature }
+
     /** 生成 1 个 MCP Tool 定义：`action` 枚举 + 自由 `params` 对象 + 可见性标记。
      *
      * G1：参数名与类型经 `paramSignature` 随枚举一起下发给 LLM，兼顾命中率与 Token。
@@ -280,6 +283,11 @@ class CategoryTool(
                     buildMap<String, Any?> {
                         if (readOnlyHint) put("readOnlyHint", true)
                         if (destructiveHint) put("destructiveHint", true)
+                        // GoodHub 私有扩展：R 档子动作清单——混合分类（destructiveHint=true
+                        // 因含 W 档子动作）中，宿主权限网关按 args.action 精判，
+                        // 清单内读操作免 L2 确认卡；缺席/不匹配不降级（default-deny）。
+                        val readOnlyActions = subs.values.filter { !it.isWrite }.map { it.name }
+                        if (readOnlyActions.isNotEmpty()) put("readOnlyActions", readOnlyActions)
                     },
                 )
             }
@@ -360,7 +368,10 @@ class CategoryToolFace(
             ?: return SubActionResult.error("UNKNOWN_TOOL", "未识别的服务分类: $name").toMcpResult()
         val action = args["action"]
         if (action !is String) {
-            return SubActionResult.error("MISSING_ACTION", "请求缺少 action 字段").toMcpResult()
+            return SubActionResult.error(
+                "MISSING_ACTION",
+                "请求缺少 action 字段（必填）；可选指令：${cat.actionEnumHint()}",
+            ).toMcpResult()
         }
         @Suppress("UNCHECKED_CAST")
         val params = (args["params"] as? Map<String, Any?>) ?: linkedMapOf()

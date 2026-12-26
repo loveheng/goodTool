@@ -35,26 +35,34 @@ class ContractFreezeTest {
             .toSet()
     }
 
-    // ---------------- §1 MCP 工具面：33 action 1:1 ----------------
+    // ---------------- §1 MCP 工具面：47 action 1:1 ----------------
 
     @Test
-    fun `冻结①33 action 名单与契约清单逐项一致`() {
+    fun `冻结①47 action 名单与契约清单逐项一致`() {
         val all = actionsOf("math_utility") + actionsOf("geo") + actionsOf("weather") + actionsOf("system_pim")
         assertEquals(
             setOf(
                 "calc_eval", "unit_convert", "unit_list", "list_stats",
                 "geo_compass", "geo_current", "geo_distance", "geo_geocode", "geo_ip_locate",
                 "geo_reverse", "geo_route", "geo_search_poi", "geo_static_map",
-                "weather_air", "weather_astronomy", "weather_forecast", "weather_indices", "weather_minutely",
+                // trip-plan S1：标记/分组 CRUD（W）+ marker_list（R）。
+                "marker_add", "marker_update", "marker_delete", "marker_list",
+                "group_add", "group_update", "group_delete",
+                // geo S1：本地检索（search 全文 / near 距离排序）。
+                "marker_search", "marker_near",
+                // geo S2：轨迹录制 8 action。
+                "track_start", "track_stop", "track_pause", "track_resume",
+                "track_list", "track_get", "track_delete", "track_export",
+                "weather_air", "weather_forecast",
                 "time_now", "calendar_date_calc", "calendar_date_diff", "calendar_feeds",
                 "calendar_marker_add", "calendar_marker_delete", "calendar_marker_list",
                 "calendar_month_grid", "calendar_query", "calendar_refresh", "calendar_resolve_date",
                 "calendar_subscribe", "calendar_tz_convert", "calendar_unsubscribe", "calendar_workdays_between",
             ),
             all.toSet(),
-            "33 action 全集漂移（含意外重复：all.size 应为 33）",
+            "47 action 全集漂移（含意外重复：all.size 应为 47）",
         )
-        assertEquals(33, all.size)
+        assertEquals(47, all.size)
     }
 
     @Test
@@ -75,10 +83,10 @@ class ContractFreezeTest {
         val frozen = setOf(
             "ERR_INVALID_URL", "ERR_INVALID_ARGUMENT", "ERR_PARSE_FAILED", "ERR_RATE_LIMITED",
             "ERR_NETWORK", "ERR_LOCATION_UNAVAILABLE", "ERR_CITY_NOT_FOUND", "ERR_FEED_NOT_FOUND",
+            "ERR_CALENDAR_UNKNOWN", "ERR_CALENDAR_PERMISSION", "ERR_CALENDAR_SOURCE_UNAVAILABLE",
             "ERR_MARKER_NOT_FOUND", "ERR_RANGE_TOO_WIDE", "ERR_AMAP_KEY_MISSING", "ERR_AMAP_API",
             "ERR_AMAP_TIMEOUT", "ERR_AMAP_NETWORK", "ERR_WEATHER_UNKNOWN", "ERR_WEATHER_KEY_MISSING",
             "ERR_WEATHER_UNAUTHORIZED", "ERR_WEATHER_HOST_MISSING", "ERR_WEATHER_HOST_INVALID",
-            "ERR_CALENDAR_UNKNOWN", "ERR_CALENDAR_PERMISSION", "ERR_CALENDAR_SOURCE_UNAVAILABLE",
         )
         val inSource = literalsIn(coreRoot).filter { it.startsWith("ERR_") }.toSet()
         assertEquals(frozen, inSource, "源码 ERR_ 码与冻结清单不一致（多出或缺失都算漂移）")
@@ -105,14 +113,15 @@ class ContractFreezeTest {
         assertEquals(listOf("math_utility", "geo", "weather", "system_pim"), names)
     }
 
-    // ---------------- §4 端口面 7 Port ----------------
+    // ---------------- §4 端口面 8 Port ----------------
 
     @Test
-    fun `冻结④ports 目录恰为 7 个冻结 Port 文件`() {
+    fun `冻结④ports 目录恰为 8 个冻结 Port 文件`() {
         assertEquals(
             setOf(
                 "CalculatorPort.kt", "CalendarPort.kt", "CalendarSnapshotPort.kt",
                 "GeoLbsPort.kt", "GeoPort.kt", "GeoLastLocationPort.kt", "WeatherPort.kt",
+                "OfflineMapPort.kt",
             ),
             File(coreRoot, "ports").listFiles()!!.filter { it.isFile }.map { it.name }.toSet(),
         )

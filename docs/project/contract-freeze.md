@@ -7,15 +7,15 @@ updated: 2026-11-11
 
 > ui-rewrite S1-1 产物：UI v2 施工期间视为冻结的对外契约面，配套机械对账断言（`core/src/test/.../ContractFreezeTest.kt`）逐节 1:1 对账——断言挂即契约漂移，改契约须同轮改本清单 + 断言并在 devlog 留痕。
 
-## 1. MCP 工具面（33 action）
+## 1. MCP 工具面（47 action）
 
 四类工具经 `ToolFaceAssembly.buildDefaultToolFace` 单点收口为 1 个 McpToolFace；action 名 = `override val name` 字符串：
 
 | 工具类 | action |
 |---|---|
 | MathTool（4） | `calc_eval` `unit_convert` `unit_list` `list_stats` |
-| GeoTool（9） | `geo_compass` `geo_current` `geo_distance` `geo_geocode` `geo_ip_locate` `geo_reverse` `geo_route` `geo_search_poi` `geo_static_map` |
-| WeatherTool（5） | `weather_air` `weather_astronomy` `weather_forecast` `weather_indices` `weather_minutely` |
+| GeoTool（27） | `geo_compass` `geo_current` `geo_distance` `geo_geocode` `geo_ip_locate` `geo_reverse` `geo_route` `geo_search_poi` `geo_static_map` + `marker_add`(W) `marker_update`(W) `marker_delete`(W) `marker_list` `group_add`(W) `group_update`(W) `group_delete`(W)（S1）+ `marker_export` `marker_import`(W)（S3）+ `marker_search` `marker_near`（geo S1，契约 = docs/project/geo.md §4.1）+ `trip_create`(W) `trip_update_stops`(W) `trip_delete`(W) `trip_list` `trip_get` `trip_summary` `trip_plan_route`(W)（S4，契约 = docs/project/trip-plan.md §3.2） |
+| WeatherTool（2） | `weather_air` `weather_forecast`（2026-12-25 淘汰 `weather_indices` / `weather_astronomy` / `weather_minutely`：AI 低频不依赖，UI 未引用） |
 | SystemPimTool（15） | `time_now` `calendar_date_calc` `calendar_date_diff` `calendar_feeds` `calendar_marker_add` `calendar_marker_delete` `calendar_marker_list` `calendar_month_grid` `calendar_query` `calendar_refresh` `calendar_resolve_date` `calendar_subscribe` `calendar_tz_convert` `calendar_unsubscribe` `calendar_workdays_between` |
 
 W 档写命令 5 个（`CALENDAR_WRITE_ACTIONS`，action 名 = `CommandGateway.admits` 键，fail-closed）：`calendar_subscribe` `calendar_unsubscribe` `calendar_refresh` `calendar_marker_add` `calendar_marker_delete`。

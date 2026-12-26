@@ -96,7 +96,7 @@ class WeatherToolTest {
     // ---------------- 能力面对账 ----------------
 
     @Test
-    fun `weather 分类恰好 5 个 action（forecast 加域深化四件）`() {
+    fun `weather 分类恰好 2 个 action（forecast 加 air，其余已裁撤）`() {
         @Suppress("UNCHECKED_CAST")
         val props = (buildWeatherTool(NullWeatherProvider()).toSchema()["inputSchema"]
             as Map<String, Any?>)["properties"] as Map<String, Any?>
@@ -104,10 +104,7 @@ class WeatherToolTest {
         assertEquals(
             listOf(
                 "weather_air",
-                "weather_astronomy",
                 "weather_forecast",
-                "weather_indices",
-                "weather_minutely",
             ),
             actions,
         )
@@ -292,60 +289,5 @@ class WeatherToolTest {
         val e = jsonOf(bad.call("weather_air", linkedMapOf()))["error"] as Map<String, Any?>
         assertTrue(e["code"].toString().contains("KEY_MISSING"))
     }
-
-    @Test
-    fun `weather_indices：列表投影 加 days=2 拒绝 加 type 非数字拒绝`() {
-        val cat = buildWeatherTool(
-            MockWeather(
-                WeatherResult.success(
-                    forecast = listOf(linkedMapOf("date" to "2026-10-20", "name" to "穿衣指数", "level" to "5")),
-                ),
-            ),
-        )
-        val j = jsonOf(cat.call("weather_indices", linkedMapOf("days" to 3)))
-        assertEquals(1, (j["indices"] as List<*>).size)
-        assertEquals(3L, j["days"])
-
-        for (bad in listOf(
-            linkedMapOf<String, Any?>("days" to 2),
-            linkedMapOf<String, Any?>("type" to "abc"),
-            linkedMapOf<String, Any?>("days" to "x"),
-        )) {
-            @Suppress("UNCHECKED_CAST")
-            val e = jsonOf(cat.call("weather_indices", bad))["error"] as Map<String, Any?>
-            assertTrue(e["code"].toString().contains("INVALID_ARGUMENT"), "$bad 应被拒")
-        }
-        @Suppress("UNCHECKED_CAST")
-        val miss = jsonOf(cat.call("weather_indices", linkedMapOf("lat" to 39.9)))["error"] as Map<String, Any?>
-        assertTrue(miss["code"].toString().contains("MISSING_ARGUMENT"))
-    }
-
-    @Test
-    fun `weather_astronomy：now 投影到 solar 键 加 date 格式校验`() {
-        val cat = buildWeatherTool(
-            MockWeather(
-                WeatherResult.success(now = linkedMapOf("sunrise" to "06:15", "sunset" to "17:35")),
-            ),
-        )
-        val j = jsonOf(cat.call("weather_astronomy", linkedMapOf("date" to "2026-10-25")))
-        assertEquals("06:15", (j["solar"] as Map<*, *>)["sunrise"])
-        @Suppress("UNCHECKED_CAST")
-        val e = jsonOf(cat.call("weather_astronomy", linkedMapOf("date" to "10-25")))["error"] as Map<String, Any?>
-        assertTrue(e["code"].toString().contains("INVALID_ARGUMENT"))
-    }
-
-    @Test
-    fun `weather_minutely：summary 加序列投影`() {
-        val cat = buildWeatherTool(
-            MockWeather(
-                WeatherResult.success(
-                    now = linkedMapOf("summary" to "未来两小时不会下雨"),
-                    forecast = listOf(linkedMapOf("fxTime" to "2026-10-20T12:05+08:00", "precip" to "0.0")),
-                ),
-            ),
-        )
-        val j = jsonOf(cat.call("weather_minutely", linkedMapOf()))
-        assertEquals("未来两小时不会下雨", j["summary"])
-        assertEquals(1, (j["minutely"] as List<*>).size)
-    }
 }
+

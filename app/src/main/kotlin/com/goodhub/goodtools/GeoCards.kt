@@ -2,6 +2,7 @@
 // 面板外层已承载卡片，内部只用标题 + 分隔线，避免双层边框。
 package com.goodhub.goodtools
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,19 +15,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,24 +49,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.goodhub.goodtools.core.geo.GeoPoint
 import com.goodhub.goodtools.core.ports.CitySearchView
 import com.goodhub.goodtools.core.ports.FavoritePlaceView
+import com.goodhub.goodtools.ui.primitives.CollapsibleBlockShell
 import com.goodhub.goodtools.core.ports.GeoSearchView
 import com.goodhub.goodtools.core.ports.GeoView
 import com.goodhub.goodtools.core.ports.PlaceView
-import com.goodhub.goodtools.core.ports.RouteView
 import com.goodhub.goodtools.core.ports.WeatherCityOptionView
 import com.goodhub.goodtools.core.ports.groupFavoritesByFolder
-
-private val ROUTE_MODES = listOf("步行" to "walking", "骑行" to "cycling", "驾车" to "driving", "公交" to "transit")
 
 @Composable
 fun GeoSearchCard(
     view: GeoSearchView?,
     loading: Boolean,
     onPick: (PlaceView) -> Unit,
-    onPickAsOrigin: (PlaceView) -> Unit,
-    onPickAsDestination: (PlaceView) -> Unit,
-    /** 到这里（安静纸面 spec §5 搜索直通路线）：终点=结果地，起点=我的位置兜底，直接规划。 */
-    onGoHere: (PlaceView) -> Unit = {},
     /** 收藏此地点（B 方案快照来源一）：预填名称/地址/坐标，切收藏 tab。 */
     onFavorite: (PlaceView) -> Unit = {},
 ) {
@@ -87,13 +91,10 @@ fun GeoSearchCard(
                     // 免开菜单的点击税；横滑兜底窄屏。
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        TextButton(onClick = { onGoHere(place) }) { Text("到这里", color = AppPalette.l1Info) }
                         TextButton(onClick = { onFavorite(place) }) { Text("收藏") }
                         TextButton(onClick = { onPick(place) }) { Text("选点") }
-                        TextButton(onClick = { onPickAsOrigin(place) }) { Text("起点") }
-                        TextButton(onClick = { onPickAsDestination(place) }) { Text("终点") }
                     }
                 }
                 AppDivider()
@@ -105,282 +106,522 @@ fun GeoSearchCard(
     }
 }
 
+/** 离线地图管理卡（P2，测距 tab 内嵌）：省→市两级分组展示，省头展开城市行；2s 轮询刷新下载进度。 */
 @Composable
-fun GeoRouteCard(
-    origin: PlaceView?,
-    destination: PlaceView?,
-    city: String,
-    onCityChange: (String) -> Unit,
-    mode: String,
-    onModeChange: (String) -> Unit,
-    view: RouteView?,
-    loading: Boolean,
-    onPlan: () -> Unit,
-    onClearOrigin: () -> Unit = {},
-    onClearDestination: () -> Unit = {},
-    onPickMode: () -> Unit = {},
-    onPickModeDestination: () -> Unit = {},
-) {
+fun GeoOfflineMapCard(port: com.goodhub.goodtools.core.ports.OfflineMapPort) {
+    var provinces by remember { mutableStateOf(emptyList<com.goodhub.goodtools.core.ports.OfflinePackageView>()) }
+    var cities by remember { mutableStateOf(emptyList<com.goodhub.goodtools.core.ports.OfflinePackageView>()) }
+    var loaded by remember { mutableStateOf(false) }
+    // 展开的省代码前缀集合（默认全部收起，点省头展开城市行）。
+    var expanded by remember { mutableStateOf(emptySet<String>()) }
+
+    // 初始拉取 + 2s 轮询（下载进度刷新）；port 实现内部挂 IO，此处挂起调用。
+    LaunchedEffect(Unit) {
+        while (true) {
+            provinces = port.provinces()
+            cities = port.cities()
+            loaded = true
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+
+    if (!loaded) {
+        Text("加载中…", style = AppType.compact, color = AppPalette.textMuted)
+        return
+    }
+    if (provinces.isEmpty()) {
+        EmptyState("暂无离线数据", "请检查网络后重试")
+        return
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-        Text("路线规划", style = AppType.titleSmall, color = AppPalette.onSurface)
-        // 功能代替按钮（安静纸面 spec §5）：行即入口——点击行进入对应选点模式，
-        // 已选时行尾 ✕ 清除；「点地图设起点/终点」文字钮退役。
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClickLabel = "点地图设起点") { onPickMode() },
-        ) {
-            Text("起点：${origin?.name ?: "点地图选"}", style = AppType.compact, color = AppPalette.onSurface, modifier = Modifier.weight(1f))
-            if (origin != null) {
-                Icon(Icons.Filled.Close, contentDescription = "清除起点", tint = AppPalette.textMuted, modifier = Modifier.size(AppDimens.space20).clickable(onClickLabel = "清除起点") { onClearOrigin() })
-            } else {
-                Icon(Icons.Filled.Place, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space20))
-            }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClickLabel = "点地图设终点") { onPickModeDestination() },
-        ) {
-            Text("终点：${destination?.name ?: "点地图选"}", style = AppType.compact, color = AppPalette.onSurface, modifier = Modifier.weight(1f))
-            if (destination != null) {
-                Icon(Icons.Filled.Close, contentDescription = "清除终点", tint = AppPalette.textMuted, modifier = Modifier.size(AppDimens.space20).clickable(onClickLabel = "清除终点") { onClearDestination() })
-            } else {
-                Icon(Icons.Filled.Place, contentDescription = null, tint = AppPalette.l1Info, modifier = Modifier.size(AppDimens.space20))
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8), modifier = Modifier.fillMaxWidth()) {
-            for ((label, key) in ROUTE_MODES) {
-                OutlinedButton(onClick = { onModeChange(key) }, modifier = Modifier.weight(1f)) {
+        // 城市 adcode 前 2 位 = 省代码前 2 位（SDK 无直接省归属字段，行政区划码匹配）。
+        val citiesByProvince = cities.groupBy { it.adcode.take(2) }
+        for (prov in provinces) {
+            val prefix = prov.adcode.take(2)
+            val provCities = citiesByProvince[prefix].orEmpty()
+            val isOpen = prefix in expanded
+            Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space4)) {
+                // 省头：省名 + 省级包大小/状态/进度 + 省级包下载（或省级包删除）。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        label,
-                        style = AppType.micro,
-                        color = if (mode == key) AppPalette.l1Info else AppPalette.onSurfaceVariant,
+                        prov.name,
+                        style = AppType.listItem,
+                        color = AppPalette.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { expanded = if (isOpen) expanded - prefix else expanded + prefix },
                     )
+                    if (provCities.isNotEmpty() || prov.sizeBytes > 0) {
+                        Text(
+                            offlineStateLabel(prov) + " · " + prov.sizeBytes / 1024 / 1024 + " MB",
+                            style = AppType.compact,
+                            color = AppPalette.textMuted,
+                            modifier = Modifier
+                                .clickable { expanded = if (isOpen) expanded - prefix else expanded + prefix },
+                        )
+                    }
+                    when {
+                        prov.state == com.amap.api.maps.offlinemap.OfflineMapStatus.SUCCESS ->
+                            TextButton(onClick = { port.remove(prov.code) }) { Text("删除", color = AppPalette.l2Warn) }
+                        prov.state == com.amap.api.maps.offlinemap.OfflineMapStatus.LOADING ||
+                            prov.state == com.amap.api.maps.offlinemap.OfflineMapStatus.UNZIP ||
+                            prov.state == com.amap.api.maps.offlinemap.OfflineMapStatus.WAITING ->
+                            TextButton(onClick = { port.pause(prov.name) }) { Text("暂停") }
+                        else ->
+                            TextButton(onClick = { port.download(prov.name) }) { Text("下载", color = AppPalette.l1Info) }
+                    }
+                }
+                if (isOpen) {
+                    for (c in provCities) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                "　${c.name}（${offlineStateLabel(c)} · ${c.sizeBytes / 1024 / 1024} MB）",
+                                style = AppType.compact,
+                                color = AppPalette.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            when {
+                                c.state == com.amap.api.maps.offlinemap.OfflineMapStatus.SUCCESS ->
+                                    TextButton(onClick = { port.remove(c.code) }) { Text("删除", color = AppPalette.l2Warn) }
+                                c.state == com.amap.api.maps.offlinemap.OfflineMapStatus.LOADING ||
+                                    c.state == com.amap.api.maps.offlinemap.OfflineMapStatus.UNZIP ||
+                                    c.state == com.amap.api.maps.offlinemap.OfflineMapStatus.WAITING ->
+                                    TextButton(onClick = { port.pause(c.name) }) { Text("暂停") }
+                                else ->
+                                    TextButton(onClick = { port.downloadCity(c.name) }) { Text("下载", color = AppPalette.l1Info) }
+                            }
+                        }
+                    }
                 }
             }
         }
-        if (mode == "transit") {
+    }
+}
+
+/** SDK 状态码 → 中文标签（下载中带进度）。 */
+private fun offlineStateLabel(p: com.goodhub.goodtools.core.ports.OfflinePackageView): String = when (p.state) {
+    com.amap.api.maps.offlinemap.OfflineMapStatus.SUCCESS -> "已下载"
+    com.amap.api.maps.offlinemap.OfflineMapStatus.LOADING -> "下载中 ${p.progress}%"
+    com.amap.api.maps.offlinemap.OfflineMapStatus.UNZIP -> "解压中"
+    com.amap.api.maps.offlinemap.OfflineMapStatus.WAITING -> "排队中"
+    com.amap.api.maps.offlinemap.OfflineMapStatus.PAUSE -> "已暂停"
+    com.amap.api.maps.offlinemap.OfflineMapStatus.CHECKUPDATES -> "检查更新"
+    com.amap.api.maps.offlinemap.OfflineMapStatus.NEW_VERSION -> "有新版本"
+    com.amap.api.maps.offlinemap.OfflineMapStatus.ERROR -> "失败"
+    else -> "未下载"
+}
+
+/** 图层面板弹窗（P1）：浮钮 Layers 入口，四层整层开关（离线地图管理在测距 tab 面板）。 */
+@Composable
+fun MapLayersDialog(
+    layers: MapLayersState,
+    markerCount: Int,
+    measureCount: Int,
+    sketchCount: Int,
+    photoCount: Int,
+    onChange: (MapLayersState) -> Unit,
+    onPhotoToggle: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("地图图层") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+                LayerToggleRow("标记图层", markerCount, layers.markers, "layer_switch_markers") { onChange(layers.copy(markers = !layers.markers)) }
+                LayerToggleRow("测距图层", measureCount, layers.measure, "layer_switch_measure") { onChange(layers.copy(measure = !layers.measure)) }
+                LayerToggleRow("徒手画线图层", sketchCount, layers.sketch, "layer_switch_sketch") { onChange(layers.copy(sketch = !layers.sketch)) }
+                LayerToggleRow("照片图层", photoCount, layers.photo, "layer_switch_photo") { onPhotoToggle() }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+@Composable
+private fun LayerToggleRow(
+    label: String,
+    count: Int,
+    checked: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            "$label（$count）",
+            style = AppType.listItem,
+            color = AppPalette.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag),
+        )
+    }
+}
+
+/** 类别中文名（五选一，契约 = docs/project/trip-plan.md §3.2）。 */
+private val MARKER_CATEGORY_LABELS = listOf(
+    "SCENIC" to "景点", "FOOD" to "餐饮", "HOTEL" to "住宿", "TRANSPORT" to "交通", "OTHER" to "其他",
+)
+
+/** 类别显隐 chips 行（与分组显隐同面板）。 */
+@Composable
+private fun MarkerVisibilityRow(
+    label: String,
+    entries: List<Pair<String, String>>,
+    hidden: Set<String>,
+    onToggle: (String) -> Unit,
+    /** 仅显示此组（trip-plan 交互增强）：非空 = solo 互斥模式生效；onSolo(null) 恢复全量。 */
+    solo: String? = null,
+    onSolo: ((String?) -> Unit)? = null,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        Text(label, style = AppType.micro, color = AppPalette.textMuted)
+        for ((key, cn) in entries) {
+            FilterChip(
+                selected = if (solo != null) key == solo else key !in hidden,
+                onClick = { onToggle(key) },
+                label = { Text(cn, style = AppType.micro) },
+            )
+            if (onSolo != null) {
+                TextButton(onClick = { onSolo(if (solo == key) null else key) }) {
+                    Text("仅看", style = AppType.micro, color = AppPalette.l1Info)
+                }
+            }
+        }
+    }
+}
+
+/** 标记管理卡（trip-plan S2）：建标表单 + 去重提示 + 行动作 + 分组/类别显隐。 */
+@Composable
+fun GeoMarkerCard(
+    markers: List<com.goodhub.goodtools.core.service.GeoMarker>,
+    groups: List<com.goodhub.goodtools.core.service.MarkerGroup>,
+    hiddenGroups: Set<String>,
+    hiddenCategories: Set<String>,
+    onToggleGroup: (String) -> Unit,
+    onToggleCategory: (String) -> Unit,
+    /** 仅显示此组（trip-plan 交互增强）：非空 = 地图/列表只渲染该组。 */
+    soloGroupId: String? = null,
+    onSoloGroup: ((String?) -> Unit)? = null,
+    /** 仅显示此类别（类别 solo，与分组 solo 同构）：非空 = 地图/列表只渲染该类别。 */
+    soloCategoryId: String? = null,
+    onSoloCategory: ((String?) -> Unit)? = null,
+    lat: String,
+    lng: String,
+    /** 建标草稿（B 方案快照）：来自搜索（名称预填）或地图选点（坐标预填）。 */
+    draft: PlaceView?,
+    draftSource: String?,
+    onUseCurrentPick: () -> Unit,
+    onAdd: (name: String, lat: Double, lng: Double, category: String, groupId: String?, note: String?, force: Boolean) -> MarkerWriteResult,
+    onUpdate: (id: String, fields: Map<String, Any?>) -> MarkerWriteResult,
+    onDelete: (id: String) -> MarkerWriteResult,
+    onGroupAdd: (name: String) -> MarkerWriteResult,
+    onPick: (lat: Double, lng: Double, name: String) -> Unit,
+    /** 我的位置（GCJ-02）：非空才显示「5km 内」附近过滤 chip。 */
+    myLocation: Pair<Double, Double>? = null,
+) {
+    var name by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("OTHER") }
+    var note by remember { mutableStateOf("") }
+    var groupId by remember { mutableStateOf<String?>(null) }
+    var showNewGroup by remember { mutableStateOf(false) }
+    var newGroupNameText by remember { mutableStateOf("") }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var dedupPending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    // 类别文件夹化（用户裁决）：节头 = 类别文件夹（点击折叠/展开该节标记）。
+    var expandedCategories by remember {
+        mutableStateOf(MARKER_CATEGORY_LABELS.map { it.first }.toSet())
+    }
+    // 草稿成立时预填名称（搜索来源带 POI 名；地图选点留空待命名）。
+    LaunchedEffect(draft) {
+        name = draft?.name.orEmpty()
+        dedupPending = false
+    }
+
+    // 面板过滤（geo S1 §4.1）：关键词子串 + 可选 5km 附近——本地过滤，不经网关。
+    var filterText by remember { mutableStateOf("") }
+    var nearOnly by remember { mutableStateOf(false) }
+    val visible = markers.filter { m ->
+        (m.groupId == null || m.groupId !in hiddenGroups) &&
+            (soloCategoryId == null || m.category.name == soloCategoryId) &&
+            m.category.name !in hiddenCategories
+    }.filter { m ->
+        val kw = filterText.trim()
+        (kw.isEmpty() || m.name.contains(kw, ignoreCase = true) || (m.note?.contains(kw, ignoreCase = true) == true))
+    }.filter { m ->
+        if (!nearOnly) return@filter true
+        val my = myLocation ?: return@filter true
+        val dLat = (m.lat - my.first) * 111320.0
+        val dLng = (m.lng - my.second) * 111320.0 * Math.cos(Math.toRadians(my.first))
+        Math.sqrt(dLat * dLat + dLng * dLng) <= 5000.0
+    }
+    val editing = editingId?.let { id -> markers.firstOrNull { it.id == id } }
+    // 编辑表单（内联渲染）：点击条目行时在该条目正下方展开（原列表末尾全局表单退役）。
+    val editForm: @Composable () -> Unit = {
+        Text(
+            "编辑标记",
+            style = AppType.titleSmall,
+            color = AppPalette.onSurface,
+        )
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("标记名称") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // 类别五选一（FilterChip，契约禁默认兜底——未选中即未提交）。
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        ) {
+            for ((key, cn) in MARKER_CATEGORY_LABELS) {
+                FilterChip(selected = category == key, onClick = { category = key }, label = { Text(cn, style = AppType.micro) })
+            }
+        }
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text("备注（可选）") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // 分组选择：既有分组 chips + 新建分组入口。
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        ) {
+            FilterChip(selected = groupId == null, onClick = { groupId = null }, label = { Text("未分组", style = AppType.micro) })
+            for (g in groups) {
+                FilterChip(selected = groupId == g.id, onClick = { groupId = g.id }, label = { Text(g.name, style = AppType.micro) })
+            }
+            FilterChip(selected = showNewGroup, onClick = { showNewGroup = true }, label = { Text("+ 新建分组", style = AppType.micro) })
+        }
+        if (showNewGroup) {
             OutlinedTextField(
-                value = city,
-                onValueChange = onCityChange,
-                label = { Text("公交城市（公交模态必填）") },
+                value = newGroupNameText,
+                onValueChange = { newGroupNameText = it },
+                label = { Text("新分组名") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        // 网络动作显式触发（安静纸面 spec §5）：两端齐才可规划，未齐按钮文案自带原因。
-        Button(onClick = onPlan, enabled = origin != null && destination != null, modifier = Modifier.fillMaxWidth()) {
-            Text(if (origin == null) "先选起点" else if (destination == null) "再选终点" else "规划路线")
-        }
-        if (loading) {
-            LoadingLine("规划中…")
-        } else if (view != null && !view.ok) {
-            ErrorLine(view.errorCode ?: "ERROR", view.message)
-        } else if (view != null) {
-            TelemetryText("${view.mode ?: mode} · ${view.durationText} · ${view.distanceText}")
-            val taxi = view.taxiCost
-            if (taxi != null) TelemetryText("打车约 ¥$taxi")
-            val steps = view.steps.take(12)
-            for ((index, step) in steps.withIndex()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space4)) {
-                    TelemetryText("${index + 1}", color = AppPalette.l2Accent)
-                    Spacer(Modifier.width(AppDimens.space8))
-                    Column(Modifier.weight(1f)) {
-                        Text(step.instruction, style = AppType.compact, color = AppPalette.onSurface)
-                        val orientation = step.orientation
-                        if (orientation != null) {
-                            Text(orientation, style = AppType.micro, color = AppPalette.textMuted)
-                        }
-                    }
-                }
-            }
-            if (view.steps.size > steps.size) {
-                Text("仅显示前 12 步（共 ${view.steps.size} 步）", style = AppType.micro, color = AppPalette.textMuted)
-            }
-        }
-    }
-}
-
-@Composable
-fun GeoMeasureCard(
-    points: List<GeoPoint>,
-    view: GeoView?,
-    pickActive: Boolean = false,
-    onTogglePick: () -> Unit = {},
-    onClear: () -> Unit = {},
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-        Text("测距", style = AppType.titleSmall, color = AppPalette.onSurface)
-        Text(
-            "激活「测距打点」后点地图落点（上限 2 点），纯内核直线距离零出网",
-            style = AppType.micro,
-            color = AppPalette.textMuted,
-        )
-        TelemetryText("打点进度：${points.size}/2", color = AppPalette.dataRef)
-        // 打点坐标行退役（人类用户看不懂坐标）：进度 + 距离结果即全部信息。
-        Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-            Button(onClick = onTogglePick, modifier = Modifier.weight(1f)) {
-                Text(if (pickActive) "取消打点" else "激活打点")
-            }
-            OutlinedButton(onClick = onClear, modifier = Modifier.weight(1f)) { Text("清除打点") }
-        }
-        if (view != null && !view.ok) {
-            ErrorLine(view.errorCode ?: "ERROR", view.message)
-        } else if (view != null) {
-            TelemetryText(view.distanceText)
-        }
-    }
-}
-
-@Composable
-fun GeoFavoriteCard(
-    favorites: List<FavoritePlaceView>,
-    lat: String,
-    lng: String,
-    /** 收藏快照（B 方案）：草稿一旦成立不被后续点选覆盖——所见即所存。 */
-    draft: PlaceView?,
-    /** 快照来源："search" / "map"。 */
-    draftSource: String?,
-    /** 收藏当前选点（对图上 marker 做快照；重复点击=用最新选点重取）。 */
-    onUseCurrentPick: () -> Unit,
-    onAdd: (String, Double, Double, String?) -> Unit,
-    onDelete: (String) -> Unit,
-    onPick: (PlaceView) -> Unit,
-    onOrigin: (PlaceView) -> Unit,
-    onDestination: (PlaceView) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var folder by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    // 快照成立时预填名称（搜索来源带地点名；地图选点留空待命名）。
-    LaunchedEffect(draft) { name = draft?.name.orEmpty() }
-    val groups = groupFavoritesByFolder(favorites)
-    val existingFolders = favorites.map { it.folder }.filter { it.isNotBlank() }.distinct()
-    // 删除两段确认：首击进入待确认态（3 秒未确认自动复位），再击才真正删除——
-    // 收藏删除无撤销通道，防单次误触不可逆。
-    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pendingDeleteId) {
-        if (pendingDeleteId != null) {
-            kotlinx.coroutines.delay(3000)
-            if (pendingDeleteId != null) pendingDeleteId = null
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
-        Text("收藏地点", style = AppType.titleSmall, color = AppPalette.onSurface)
-        if (favorites.isEmpty()) {
-            EmptyState("暂无收藏", "按当前选点坐标在下方添加")
-        } else {
-            for (group in groups) {
-                Text(
-                    "${group.folder.ifBlank { "未分类" }}（${group.places.size}）",
-                    style = AppType.compact,
-                    color = AppPalette.onSurfaceVariant,
-                )
-                for (place in group.places) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space4)) {
-                        Text(place.name, style = AppType.listItem, color = AppPalette.onSurface)
-                        // 坐标遥测退役（人类用户看不懂坐标）：有地址显地址，无则只留名称。
-                    // 按钮收敛：行内主操作「选点」+ 删除两段式确认；起点/终点收进溢出菜单。
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppDimens.space4)) {
-                        TextButton(onClick = { onPick(place.toPlaceView()) }) { Text("选点") }
-                        val confirming = pendingDeleteId == place.id
-                        if (confirming) {
-                            TextButton(onClick = {
-                                pendingDeleteId = null
-                                onDelete(place.id)
-                            }) {
-                                Text("确认删除？", color = AppPalette.danger)
-                            }
-                        } else {
-                            var favMenu by remember(place.id) { mutableStateOf(false) }
-                            IconButton(onClick = { favMenu = true }, modifier = Modifier.size(AppDimens.space28)) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "更多操作（设起点/设终点/删除）", tint = AppPalette.textMuted)
-                            }
-                            DropdownMenu(expanded = favMenu, onDismissRequest = { favMenu = false }) {
-                                DropdownMenuItem(text = { Text("设为起点") }, onClick = { favMenu = false; onOrigin(place.toPlaceView()) })
-                                DropdownMenuItem(text = { Text("设为终点") }, onClick = { favMenu = false; onDestination(place.toPlaceView()) })
-                                DropdownMenuItem(
-                                    text = { Text("删除", color = AppPalette.danger) },
-                                    onClick = { favMenu = false; pendingDeleteId = place.id },
-                                )
-                            }
-                        }
-                    }
-                    }
-                    AppDivider()
-                }
-            }
-        }
-        // B 方案快照模型：草稿一旦成立不被后续点选覆盖（所见即所存）。
-        when {
-            draft != null -> {
-                // 来源行：保存前一眼确认存的是哪。
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        if (draftSource == "search") "来自：搜索 · ${draft.name.ifBlank { "未命名地点" }}" else "来自：地图选点",
-                        style = AppType.micro,
-                        color = AppPalette.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // 重取 = 用最新选点覆盖快照（「收藏当前选点」动作本身）。
-                    TextButton(onClick = onUseCurrentPick) { Text("重取当前选点", style = AppType.micro, color = AppPalette.l1Info) }
-                }
-            }
-            else -> {
-                // 尚无快照：对图上 marker 一键快照；或从搜索结果菜单「收藏此地点」。
-                OutlinedButton(onClick = onUseCurrentPick, enabled = lat.toDoubleOrNull() != null && lng.toDoubleOrNull() != null, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (lat.toDoubleOrNull() != null) "收藏当前选点" else "先点地图选点，再收藏")
-                }
-                Text("也可在搜索结果菜单选「收藏此地点」", style = AppType.micro, color = AppPalette.textMuted)
-            }
-        }
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text(if (draftSource == "map") "收藏名称（默认「地图选点」，可改名）" else "收藏名称") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = folder,
-            onValueChange = { folder = it },
-            label = { Text("收藏夹（可选）") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (existingFolders.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space4), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                for (existing in existingFolders) {
-                    OutlinedButton(onClick = { folder = existing }) { Text(existing, style = AppType.micro) }
-                }
-            }
-        }
         val currentError = error
         if (currentError != null) Text(currentError, style = AppType.compact, color = AppPalette.danger)
         Button(onClick = {
-            val latValue = draft?.lat ?: lat.toDoubleOrNull()
-            val lngValue = draft?.lng ?: lng.toDoubleOrNull()
-            if (latValue == null || lngValue == null) {
-                error = "还没有收藏点：点地图选点，或从搜索结果菜单收藏"
-            } else {
-                error = null
-                // 名称兜底：地图选点快照无名称时用「地图选点」，不阻塞保存。
-                val finalName = name.trim().ifBlank { if (draftSource == "map") "地图选点" else "" }
-                if (finalName.isBlank()) {
-                    error = "请填写名称"
+            if (showNewGroup) {
+                val trimmed = newGroupNameText.trim()
+                if (trimmed.isEmpty()) {
+                    error = "新分组名不能为空"
+                    return@Button
+                }
+                val r = onGroupAdd(trimmed)
+                if (r.ok) {
+                    groupId = r.groups.lastOrNull { it.name == trimmed }?.id
+                    showNewGroup = false
+                    newGroupNameText = ""
+                    error = null
                 } else {
-                    onAdd(finalName, latValue, lngValue, folder.trim().takeIf { it.isNotEmpty() })
-                    // 成功后清名称但保留收藏夹（连续录入同夹，对齐旧版 _addFavorite）。
-                    name = ""
+                    error = "${r.errorCode}：${r.message}"
+                }
+                return@Button
+            }
+            val latValue = editing?.lat ?: draft?.lat ?: lat.toDoubleOrNull()
+            val lngValue = editing?.lng ?: draft?.lng ?: lng.toDoubleOrNull()
+            if (latValue == null || lngValue == null) {
+                error = "还没有标记点：点地图选点，或从搜索结果转入"
+                return@Button
+            }
+            if (name.isBlank()) {
+                error = "标记名称不能为空"
+                return@Button
+            }
+            val result = if (editing != null) {
+                onUpdate(
+                    editing.id,
+                    mapOf("name" to name, "category" to category, "note" to note.ifBlank { null }, "groupId" to groupId),
+                )
+            } else {
+                onAdd(name.trim(), latValue, lngValue, category, groupId, note.ifBlank { null }, dedupPending)
+            }
+            if (result.ok) {
+                // 成功：清表单/草稿/去重待确认态。
+                name = ""; note = ""; groupId = null; error = null
+                dedupPending = false
+                if (editingId != null) editingId = null
+            } else if (result.errorCode == "MARKER_DUPLICATE_HINT") {
+                // 50m 同名/10m 同点：给「仍要创建」出口，不静默合并不静默拒绝。
+                dedupPending = true
+                error = "${result.message}（确认去重后可仍要创建）"
+            } else {
+                error = "${result.errorCode}：${result.message}"
+            }
+        }, modifier = Modifier.fillMaxWidth()) {
+            Text("保存修改")
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+        Text("标记（${markers.size}）", style = AppType.titleSmall, color = AppPalette.onSurface)
+        // 面板过滤（geo S1 §4.1）：关键词 + 可选 5km 附近（有定位才显示 chip）。
+        OutlinedTextField(
+            value = filterText,
+            onValueChange = { filterText = it },
+            placeholder = { Text("过滤标记（标题/备注）", style = AppType.compact, color = AppPalette.textMuted) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = AppPalette.textMuted, modifier = Modifier.size(AppDimens.space20)) },
+            singleLine = true,
+            textStyle = AppType.compact.copy(color = AppPalette.onSurface),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (myLocation != null) {
+            FilterChip(
+                selected = nearOnly,
+                onClick = { nearOnly = !nearOnly },
+                label = { Text("5km 内", style = AppType.micro) },
+            )
+        }
+        MarkerVisibilityRow(
+            "分组", groups.map { it.id to it.name }, hiddenGroups, onToggleGroup,
+            solo = soloGroupId, onSolo = onSoloGroup,
+        )
+        MarkerVisibilityRow("类别", MARKER_CATEGORY_LABELS, hiddenCategories, onToggleCategory)
+        AppDivider()
+
+        if (visible.isEmpty() && (filterText.isNotBlank() || nearOnly || soloCategoryId != null)) {
+            // 空态克制（§4.5）：直白文案 + 一键清筛选，不放占半屏插画。
+            Text(
+                "当前筛选没有匹配的标记",
+                style = AppType.compact,
+                color = AppPalette.textMuted,
+                modifier = Modifier.padding(vertical = AppDimens.space4),
+            )
+            TextButton(onClick = {
+                filterText = ""
+                nearOnly = false
+            }) { Text("清除筛选", color = AppPalette.l1Info) }
+            TextButton(onClick = { onSoloCategory?.invoke(null) }) { Text("显示全部类别", color = AppPalette.l1Info) }
+        } else if (visible.isEmpty()) {
+            EmptyState("暂无标记", "长按地图选点，或在搜索结果里存为标记")
+        } else {
+            // 类别文件夹化（用户裁决）：按类别分节渲染——节头 = 文件夹（点击折叠/展开），节内标记满滑删除。
+            for ((catKey, catLabel) in MARKER_CATEGORY_LABELS) {
+                val section = visible.filter { it.category.name == catKey }
+                if (section.isEmpty()) continue
+                val expandedCat = catKey in expandedCategories
+                val isSolo = onSoloCategory != null && soloCategoryId == catKey
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    // 选中态强反馈（2026-12-24 用户反馈：区别不明显）：solo = 高亮底色块，
+                    // 未选中 = 素面，一眼可辨。
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isSolo) {
+                                Modifier.background(
+                                    AppPalette.surfaceRaised.copy(alpha = 0.72f),
+                                    RoundedCornerShape(AppDimens.space8),
+                                )
+                            } else Modifier
+                        )
+                        // 点击节头 = 类别 solo（只看该类别，再点取消）；折叠/展开走尾部箭头。
+                        .clickable { onSoloCategory?.invoke(if (isSolo) null else catKey) }
+                        .padding(horizontal = AppDimens.space4, vertical = AppDimens.space4),
+                ) {
+                    Icon(
+                        if (isSolo || expandedCat) Icons.Filled.FolderOpen else Icons.Filled.Folder,
+                        contentDescription = null,
+                        tint = if (isSolo) AppPalette.l1Info else AppPalette.textMuted,
+                        modifier = Modifier.size(AppDimens.space20),
+                    )
+                    Text(
+                        "$catLabel（${section.size}）",
+                        style = AppType.listItem,
+                        color = if (isSolo) AppPalette.l1Info else AppPalette.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = AppDimens.space8),
+                    )
+                    if (isSolo) {
+                        Text(
+                            "仅看",
+                            style = AppType.micro,
+                            color = AppPalette.l1Info,
+                            modifier = Modifier.padding(end = AppDimens.space4),
+                        )
+                    }
+                    Icon(
+                        if (expandedCat) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (expandedCat) "收起" else "展开",
+                        tint = AppPalette.textMuted,
+                        modifier = Modifier
+                            .size(AppDimens.space20)
+                            .clickable {
+                                expandedCategories = if (expandedCat) expandedCategories - catKey else expandedCategories + catKey
+                            },
+                    )
+                }
+                if (expandedCat) {
+                    for (marker in section) {
+                        val group = groups.firstOrNull { it.id == marker.groupId }
+                        // 满滑即删壳（用户裁决：手势代替按钮）：右滑到底直接删（0.6 预警/0.75 武装触觉），
+                        // 点击行 = 查看并编辑（行内「编辑/删除」按钮退役）。
+                        CollapsibleBlockShell(
+                            expanded = false,
+                            onToggle = {},
+                            onDelete = {
+                                val r = onDelete(marker.id)
+                                if (r.ok && editingId == marker.id) editingId = null
+                            },
+                            header = {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            editingId = marker.id
+                                            name = marker.name
+                                            category = marker.category.name
+                                            note = marker.note.orEmpty()
+                                            groupId = marker.groupId
+                                            dedupPending = false
+                                        }
+                                        .padding(vertical = AppDimens.space4),
+                                ) {
+                                    Text(
+                                        "${marker.name}（${MARKER_CATEGORY_LABELS.first { it.first == marker.category.name }.second}）" +
+                                            (marker.rating?.let { "  ★$it" } ?: ""),
+                                        style = AppType.listItem,
+                                        color = AppPalette.onSurface,
+                                    )
+                                    group?.let { Text("分组：${it.name}", style = AppType.micro, color = AppPalette.textMuted) }
+                                }
+                            },
+                        )
+                        // 编辑表单内联：在编辑中条目正下方展开。
+                        if (editingId == marker.id) editForm()
+                        AppDivider()
+                    }
                 }
             }
-        }) { Text("添加收藏") }
+        }
     }
 }
 
@@ -390,3 +631,93 @@ private fun FavoritePlaceView.toPlaceView(): PlaceView = PlaceView(
     lng = lng,
     address = address,
 )
+
+/** 建标弹框（trip-plan §5 弹框化裁决）：落点就地录入——坐标与录入同容器，数据源头回归地图本体。
+ *  表单逻辑与 GeoMarkerCard 同源（50m 去重提示内嵌 + force 重试）；保存经 dispatchUser（R1）。 */
+@Composable
+fun MarkerEntryDialog(
+    draft: PlaceView,
+    groups: List<com.goodhub.goodtools.core.service.MarkerGroup>,
+    onDismiss: () -> Unit,
+    onAdd: (name: String, lat: Double, lng: Double, category: String, note: String?, groupId: String?, force: Boolean) -> MarkerWriteResult,
+) {
+    var name by remember { mutableStateOf(draft.name) }
+    var category by remember { mutableStateOf("OTHER") }
+    var note by remember { mutableStateOf("") }
+    var groupId by remember { mutableStateOf<String?>(null) }
+    var dedupPending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(AppDimens.space8),
+            modifier = Modifier
+                .background(AppPalette.surface, RoundedCornerShape(AppDimens.space20))
+                .padding(AppDimens.space16),
+        ) {
+            Text("新建标记", style = AppType.titleSmall, color = AppPalette.onSurface)
+            Text(
+                "落点：${"%.6f".format(draft.lat)}, ${"%.6f".format(draft.lng)}（GCJ-02）",
+                style = AppType.micro,
+                color = AppPalette.textMuted,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("标记名称") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            ) {
+                for ((key, cn) in MARKER_CATEGORY_LABELS) {
+                    FilterChip(selected = category == key, onClick = { category = key }, label = { Text(cn, style = AppType.micro) })
+                }
+            }
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("备注（可选）") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.space4),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            ) {
+                FilterChip(selected = groupId == null, onClick = { groupId = null }, label = { Text("未分组", style = AppType.micro) })
+                for (g in groups) {
+                    FilterChip(selected = groupId == g.id, onClick = { groupId = g.id }, label = { Text(g.name, style = AppType.micro) })
+                }
+            }
+            val currentError = error
+            if (currentError != null) Text(currentError, style = AppType.compact, color = AppPalette.danger)
+            Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("取消") }
+                Button(
+                    onClick = {
+                        if (name.trim().isEmpty()) {
+                            error = "标记名称不能为空"
+                            return@Button
+                        }
+                        val r = onAdd(name.trim(), draft.lat, draft.lng, category, note.ifBlank { null }, groupId, dedupPending)
+                        if (r.ok) {
+                            onDismiss()
+                        } else if (r.errorCode == "MARKER_DUPLICATE_HINT") {
+                            // 去重内嵌：提示 + 「仍要创建」（force 重试），不静默合并不静默拒绝。
+                            dedupPending = true
+                            error = "${r.message}（可仍要创建）"
+                        } else {
+                            error = "${r.errorCode}：${r.message}"
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (dedupPending) "仍要创建" else "保存标记")
+                }
+            }
+        }
+    }
+}

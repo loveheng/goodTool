@@ -8,6 +8,7 @@ package com.goodhub.goodtools
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -82,8 +84,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.goodhub.goodtools.ui.primitives.PanelSurface
-import com.goodhub.goodtools.ui.primitives.SheetHandle
 import com.goodhub.goodtools.core.calendar.CalendarErr
+import com.goodhub.goodtools.core.ports.CalendarDayCell
 import com.goodhub.goodtools.core.ports.CalendarPort
 import com.goodhub.goodtools.core.ports.CalendarSnapshotPort
 import com.goodhub.goodtools.core.ports.CalendarSnapshotView
@@ -149,6 +151,11 @@ fun CalendarScreen(
     val monthDensities = remember(vm) { { y: Int, m: Int -> vm.densityOfMonth(y, m) } }
     val yearDensities = remember(vm) { { y: Int -> vm.densityOfYear(y) } }
 
+    // 月网格回调 remember 固定（同 densities 口径）：组合期只读 VM 网格缓存，42 格农历/节气/
+    // 节假日计算移出滚动热路径（2026-12-21 流畅性修复——此前 remember(y,m){port.monthGrid}
+    // 随 LazyColumn 条目出屏销毁，每次进屏都在 UI 线程现算且无会话级缓存）。
+    val monthGrids = remember(vm) { { y: Int, m: Int -> vm.gridOfMonth(y, m) } }
+
     // 月条带落定侦测：首可见格过半页即落定新月（自由滚动不吸附，对齐 Dart 口径）。
     LaunchedEffect(monthList) {
         snapshotFlow {
@@ -206,6 +213,7 @@ fun CalendarScreen(
     // 密度加载：按当前导航档补齐缺失缓存（后台读端口，结果回写缓存流，fail-closed 空表）。
     LaunchedEffect(year, month, mode) {
         vm.loadDensities(year, month, mode)
+        vm.loadGrids(year, month, mode)
     }
 
     fun resetSelection() {
@@ -253,7 +261,8 @@ fun CalendarScreen(
         snapshot?.warnings?.any { it.contains(CalendarErr.permissionDenied) } == true
     val warnings = snapshot?.warnings.orEmpty()
 
-    val facts: DayFacts? = selectedDate?.let { port.dayFacts(it) }
+    // 选日事实按 selectedDate 记忆化：跨月落定触发的整屏重组不再逐次重算农历/节假日。
+    val facts: DayFacts? = remember(selectedDate) { selectedDate?.let { port.dayFacts(it) } }
 
     // 根布局满屏：条带经 weight 独占页头以下全部空间；日程面板为底部浮层
     // （对齐旧版 _EventPanel 覆盖语义），不挤占条带。
@@ -284,12 +293,20 @@ fun CalendarScreen(
                     }
                     Text(" 年 ", style = AppType.titleMedium, color = AppPalette.onSurface)
                     if (mode == CalZoomMode.month) {
+                        // 月份数字固定两位数槽宽（2026-11-15 用户报：9 月→10 月「月」字位移）——
+                        // 个位数居中于槽内，后段「月」字位置恒定不随数字位数跳动。
                         AnimatedContent(
                             targetState = month,
                             transitionSpec = { calTitleTransitionSpec() },
                             label = "calTitleMonth",
                         ) { m ->
-                            Text("$m", style = AppType.titleMedium, color = AppPalette.onSurface)
+                            Text(
+                                "$m",
+                                style = AppType.titleMedium,
+                                color = AppPalette.onSurface,
+                                modifier = Modifier.widthIn(min = AppDimens.space28),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
                         }
                         Text(" 月", style = AppType.titleMedium, color = AppPalette.onSurface)
                     }
@@ -342,7 +359,7 @@ fun CalendarScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         when (mode) {
             CalZoomMode.month -> MonthBand(
-                port = port,
+                grids = monthGrids,
                 today = today,
                 listState = monthList,
                 densities = monthDensities,
@@ -354,7 +371,7 @@ fun CalendarScreen(
                 },
             )
             CalZoomMode.year -> YearBand(
-                port = port,
+                grids = monthGrids,
                 today = today,
                 listState = yearList,
                 densities = yearDensities,
@@ -502,7 +519,7 @@ private fun Modifier.pinchZoom(onZoomOut: () -> Unit, onZoomIn: () -> Unit): Mod
 /** 月条带：±100 年无限纵滑自由滚动（不吸附月边界），42 格月网格 + 密度点。 */
 @Composable
 private fun MonthBand(
-    port: CalendarPort,
+    grids: (Int, Int) -> List<CalendarDayCell>,
     today: LocalDate,
     listState: androidx.compose.foundation.lazy.LazyListState,
     densities: (Int, Int) -> Map<String, DayDensityView>,
@@ -521,7 +538,7 @@ private fun MonthBand(
     ) {
         items(CalIndexMath.MONTH_ITEM_COUNT) { index ->
             val (y, m) = CalIndexMath.yearMonthOfItem(index, today)
-            val cells = remember(y, m) { port.monthGrid(y, m) }
+            val cells = grids(y, m)
             val dayDensities = densities(y, m)
             // 月份分隔（手测口径 2026-11-12）：每月块恒显「N 年 N 月」签 + 底部 hairline，
             // 月份之间视觉明确分隔；条带本身无吸附 = 长图式连续滚动，签即滚动锚点。
@@ -567,7 +584,7 @@ private fun MonthBand(
 /** 年条带：一年一项（12 迷你月），甩出放大到年份块、点迷你月缩进回月档。 */
 @Composable
 private fun YearBand(
-    port: CalendarPort,
+    grids: (Int, Int) -> List<CalendarDayCell>,
     today: LocalDate,
     listState: androidx.compose.foundation.lazy.LazyListState,
     densities: (Int) -> Map<String, DayDensityView>,
@@ -600,7 +617,7 @@ private fun YearBand(
                     ) {
                         for (col in 0 until 3) {
                             val m = row * 3 + col + 1
-                            val cells = remember(y, m) { port.monthGrid(y, m) }
+                            val cells = grids(y, m)
                             // 周末日期集（一次性算好，格内只查集合）。
                             val weekendDates = remember(y, m) {
                                 buildSet {
@@ -791,6 +808,15 @@ private fun CalendarSheetPanel(
     val height = remember { Animatable(half.value) } // 单位：dp 数值（Animatable 仅支持 Float）
     var dragBasePx by remember { mutableStateOf<Float?>(null) }
 
+    // Back 分级降档（2026-11-15 用户裁决，对齐地图面板口径）：near/full/half 态
+    // BACK 吸到更低档并消费事件，peek 态不拦（放行弹回上一页）——逐级退出而非一步到底。
+    BackHandler(enabled = height.value > peek.value + 1f) {
+        val lower = listOf(peek, half, near)
+            .filter { it.value < height.value - 1f }
+            .maxByOrNull { it.value } ?: peek
+        scope.launch { height.animateTo(lower.value, tween(180, easing = CalEaseOut)) }
+    }
+
     // 关闭统一滑出口径（对齐基线 _dismiss）：180ms EaseOut 收到 0 再 onClose，
     // 面板随 visible=false 离开组合；下次展开由 remember 重建 Animatable。
     fun dismissAnimated() {
@@ -896,14 +922,14 @@ private fun CalendarSheetPanel(
                         },
                     ),
             ) {
-                Spacer(Modifier.width(AppDimens.space16))
-                SheetHandle()
-                Spacer(Modifier.width(AppDimens.space12))
+                // 日历弹出页美化（2026-11-15 用户裁决）：手柄退役——拖拽/点按在整条
+                // 顶栏上，手柄纯装饰且无档位语义（面板档位跟日期内容走）；日期居中显示。
                 Text(
                     handleDateLabel(date),
                     style = AppType.compact,
                     color = AppPalette.onSurface,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
             Column(

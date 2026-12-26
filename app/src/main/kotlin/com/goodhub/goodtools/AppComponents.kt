@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -26,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
@@ -33,6 +35,9 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.gestures.draggable
@@ -51,6 +56,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -66,6 +76,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.graphicsLayer
 import com.goodhub.goodtools.ui.primitives.PanelSurface
 import com.goodhub.goodtools.ui.primitives.SheetHandle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 外壳导航能力（等价 Flutter 的 ShellNav InheritedWidget）。
@@ -319,6 +330,39 @@ fun FeedbackBanner(text: String, ok: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * 删除撤销横幅（2026-11-15 满滑即删裁决配套）：消息 + 撤销钮，5 秒自动消失（onTimeout）。
+ * 各滑删调用域接自己的快照恢复；onUndo 内须自清状态（横幅消失）。
+ */
+@Composable
+fun UndoNoticeBar(message: String, onUndo: () -> Unit, onTimeout: () -> Unit, modifier: Modifier = Modifier) {
+    var leaving by remember { mutableStateOf(false) }
+    LaunchedEffect(message) {
+        delay(5000)
+        leaving = true
+        delay(260)
+        onTimeout()
+    }
+    // P3 动效补课：入场展开+淡入、退场收合+淡出（状态突变→连续过渡）。
+    AnimatedVisibility(
+        visible = !leaving,
+        enter = expandVertically(animationSpec = tween(220)) + fadeIn(tween(220)),
+        exit = shrinkVertically(tween(220)) + fadeOut(tween(220)),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier
+                .fillMaxWidth()
+                .background(AppPalette.l1Info.copy(alpha = 0.12f), RoundedCornerShape(AppDimens.radiusMd))
+                .border(AppDimens.borderWidth, AppPalette.l1Info, RoundedCornerShape(AppDimens.radiusMd))
+                .padding(horizontal = AppDimens.space12, vertical = AppDimens.space8),
+        ) {
+            Text(message, style = AppType.compact, color = AppPalette.l1Info, modifier = Modifier.weight(1f))
+            TextButton(onClick = onUndo) { Text("撤销", color = AppPalette.l1Info) }
+        }
+    }
+}
+
 /** 加载行：小进度圈 + 微标注，禁高亮扫光。 */
 @Composable
 fun LoadingLine(text: String = "读取中…", modifier: Modifier = Modifier) {
@@ -366,6 +410,16 @@ fun BottomSheetPanel(
     expandedHeight: Dp = AppDimens.space380,
     requestedExpanded: Boolean? = null,
     onExpandedChange: ((Boolean) -> Unit)? = null,
+    // 隐藏档（四态，2026-11-14 地图全屏裁决 + 2026-11-15 全屏档扩展）：默认关（向后兼容）；
+    // anim 域 -1..2：-1=隐藏(0高)/0=折叠/1=展开/2=全屏（supportsFull 且 fullHeightPx>0 时）。
+    supportsHidden: Boolean = false,
+    requestedHidden: Boolean? = null,
+    onHiddenChange: ((Boolean) -> Unit)? = null,
+    // 全屏档（2026-11-15 功能区全屏裁决）：fullHeightPx = 父容器高 - 状态栏高（面板顶停状态栏之下）。
+    supportsFull: Boolean = false,
+    fullHeightPx: Float = 0f,
+    requestedFull: Boolean? = null,
+    onFullChange: ((Boolean) -> Unit)? = null,
     // null = 无把手模式（如天气搜索框直贴面板顶，靠字段聚焦升档而非把手拖拽）。
     handleContent: (@Composable () -> Unit)? = { SheetHandle() },
     content: @Composable ColumnScope.() -> Unit,
@@ -373,29 +427,114 @@ fun BottomSheetPanel(
     val density = LocalDensity.current
     val collapsedPx = with(density) { collapsedHeight.toPx() }
     val expandedPx = with(density) { expandedHeight.toPx() }
+    val fullAllowed = supportsFull && fullHeightPx > expandedPx
+    val fullPx = if (fullAllowed) fullHeightPx else expandedPx
+    val maxV = if (fullAllowed) 2f else 1f
     val range = (expandedPx - collapsedPx).coerceAtLeast(1f)
-    val heightAnim = remember { Animatable(if (requestedExpanded == true) 1f else 0f) }
+    // 四态单一事实源（2026-11-15）：隐藏(-1f)/超折叠(0f)/展开(1f)/全屏(2f) 由父侧三个
+    // 状态合并出的唯一目标驱动，优先级 隐藏 > 全屏 > 展开（双效应竞态修复见 11-15 记录）。
+    fun targetFor(h: Boolean?, e: Boolean?, f: Boolean?): Float = when {
+        supportsHidden && h == true -> -1f
+        fullAllowed && f == true -> 2f
+        e == true -> 1f
+        else -> 0f
+    }
+    val heightAnim = remember { Animatable(targetFor(requestedHidden, requestedExpanded, requestedFull)) }
     val scope = rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(requestedExpanded == true) }
+    var expanded by remember { mutableStateOf(requestedExpanded == true || requestedFull == true) }
+    var hidden by remember { mutableStateOf(supportsHidden && requestedHidden == true) }
+    var full by remember { mutableStateOf(fullAllowed && requestedFull == true) }
 
-    LaunchedEffect(requestedExpanded) {
-        if (requestedExpanded == null) return@LaunchedEffect
-        val target = if (requestedExpanded) 1f else 0f
+    // 收口到档位：动画 + 三回调一次对齐（拖拽松手/把手点按/程序化三入口共用，防失步）。
+    suspend fun settleTo(target: Float) {
         if (heightAnim.targetValue != target) {
-            expanded = requestedExpanded
-            onExpandedChange?.invoke(requestedExpanded)
-            heightAnim.animateTo(target, tween(180, easing = EaseOut))
+            val nowHidden = target < 0f
+            if (nowHidden != hidden) {
+                hidden = nowHidden
+                onHiddenChange?.invoke(nowHidden)
+            }
+            if (fullAllowed) {
+                val nowFull = target > 1.5f
+                if (nowFull != full) {
+                    full = nowFull
+                    onFullChange?.invoke(nowFull)
+                }
+            }
+            val nowExpanded = target >= 0.5f
+            if (nowExpanded != expanded) {
+                expanded = nowExpanded
+                onExpandedChange?.invoke(nowExpanded)
+            }
+        }
+        heightAnim.animateTo(target, tween(180, easing = EaseOut))
+    }
+
+    LaunchedEffect(requestedHidden, requestedExpanded, requestedFull) {
+        settleTo(targetFor(requestedHidden, requestedExpanded, requestedFull))
+    }
+
+    // P2 nestedScroll 桥接（2026-11-15 去把手裁决配套）：内容列表滚到边界后面板接管——
+    // 列表顶部继续下滑 = 面板降档，滚到底继续上滑 = 面板升档（Google Maps 模型）；
+    // 抬手按当前位置吸最近档（velocity 传递留待）。
+    val nestedConnection = remember(fullAllowed, range) {
+        object : NestedScrollConnection {
+            // 桥接一律在档位分数域（0=超折叠/1=展开/2=全屏）运算：px 增量经 range 归一，
+            // 严禁与 collapsedPx/expandedPx 像素常量直接比较（首版单位错配真机实锤）。
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // pre-scroll 不吞手势：内容区下滑要优先滚卡片（收藏表单等可溢出内容），
+                // 降档只在 post-scroll（列表到顶后剩余下滑）发生——否则卡片永远滚不动。
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                val maxF = if (fullAllowed) 2f else 1f
+                if (dy > 0f && heightAnim.value > 0f) {
+                    // 手指下移且列表已在顶部：面板降档（列表不动，剩余下滑给面板）。
+                    val consumedPx = minOf(dy, heightAnim.value * range)
+                    scope.launch { heightAnim.snapTo(heightAnim.value - consumedPx / range) }
+                    return Offset(0f, consumedPx)
+                }
+                if (dy < 0f && heightAnim.value < maxF) {
+                    // 手指上移且列表已滚到底：面板升档。
+                    val consumedPx = minOf(-dy, (maxF - heightAnim.value) * range)
+                    scope.launch { heightAnim.snapTo(heightAnim.value + consumedPx / range) }
+                    return Offset(0f, -consumedPx)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(velocity: Velocity): Velocity {
+                // 抬手吸最近档（分数域 0/1/2；隐藏不经 nested 域）。
+                val targets = buildList {
+                    add(0f)
+                    add(1f)
+                    if (fullAllowed) add(2f)
+                }
+                val nearest = targets.minByOrNull { kotlin.math.abs(it - heightAnim.value) } ?: return Velocity.Zero
+                settleTo(nearest)
+                return Velocity.Zero
+            }
         }
     }
 
-    val currentPx = lerp(collapsedPx, expandedPx, heightAnim.value)
+    // 四域高度：负域 -1..0 收起至 0（隐藏）；0..1 超折叠→展开；1..2 展开→全屏。
+    val currentPx = when {
+        heightAnim.value < 0f -> lerp(0f, collapsedPx, heightAnim.value + 1f)
+        heightAnim.value <= 1f -> lerp(collapsedPx, expandedPx, heightAnim.value)
+        else -> lerp(expandedPx, fullPx, heightAnim.value - 1f)
+    }
     // L3 原语：面板外壳统一圆角/阴影，避免各页各写一份 Surface 参数。
     PanelSurface(
         modifier = modifier
             .fillMaxWidth()
+            .nestedScroll(nestedConnection)
             .height(with(density) { currentPx.toDp() }),
     ) {
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                // 全屏档：内容自理状态栏让位（面板本体贴屏顶，状态栏图标浮于面板面之上）。
+                .then(if (full) Modifier.statusBarsPadding() else Modifier),
+        ) {
             if (handleContent != null) Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -403,29 +542,50 @@ fun BottomSheetPanel(
                     .draggable(
                         orientation = Orientation.Vertical,
                         state = rememberDraggableState { delta ->
-                            // 向下拖（delta>0）收起、向上拖（delta<0）展开。
-                            val newFrac = (heightAnim.value - delta / range).coerceIn(0f, 1f)
+                            // 向下拖（delta>0）降档、向上拖（delta<0）升档；
+                            // 域 -1..maxV：下探至隐藏（supportsHidden）、上探至全屏（fullAllowed）。
+                            val newFrac = (heightAnim.value - delta / range)
+                                .coerceIn(if (supportsHidden) -1f else 0f, maxV)
                             scope.launch { heightAnim.snapTo(newFrac) }
                         },
                         onDragStopped = {
-                            val target = if (heightAnim.value > 0.5f) 1f else 0f
-                            expanded = target > 0.5f
-                            onExpandedChange?.invoke(expanded)
-                            scope.launch { heightAnim.animateTo(target, tween(180, easing = EaseOut)) }
+                            val v = heightAnim.value
+                            // 四档阈值：>1.5 全屏（fullAllowed）；>0.5 展开；>-0.5 超折叠；否则隐藏。
+                            val target = when {
+                                fullAllowed && v > 1.5f -> 2f
+                                v > 0.5f -> 1f
+                                v > -0.5f -> 0f
+                                supportsHidden -> -1f
+                                else -> 0f
+                            }
+                            scope.launch { settleTo(target) }
                         },
                     )
                     .semantics {
-                        // 读屏感知面板档位：展开/折叠状态描述 + 点按标签（§6 双通道纪律）。
-                        stateDescription = if (expanded) "已展开" else "已折叠"
+                        // 读屏感知面板档位：四档状态描述 + 点按标签（§6 双通道纪律）。
+                        stateDescription = when {
+                            hidden -> "已隐藏"
+                            full -> "已全屏"
+                            expanded -> "已展开"
+                            else -> "已折叠"
+                        }
                     }
                     .clickable(
-                        onClickLabel = if (expanded) "收起面板" else "展开面板",
+                        // 把手循环：超折叠→展开→全屏→超折叠（全屏下快退超折叠，高德口径）。
+                        onClickLabel = when {
+                            full -> "退出全屏"
+                            expanded && fullAllowed -> "放大到全屏"
+                            expanded -> "收起面板"
+                            else -> "展开面板"
+                        },
                         role = androidx.compose.ui.semantics.Role.Button,
                     ) {
-                        val target = if (expanded) 0f else 1f
-                        expanded = !expanded
-                        onExpandedChange?.invoke(expanded)
-                        scope.launch { heightAnim.animateTo(target, tween(180, easing = EaseOut)) }
+                        val target = when {
+                            full -> 0f
+                            expanded && fullAllowed -> 2f
+                            else -> if (expanded) 0f else 1f
+                        }
+                        scope.launch { settleTo(target) }
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -434,8 +594,15 @@ fun BottomSheetPanel(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = AppDimens.space16, vertical = AppDimens.space8),
+                    // 超折叠档禁滚（2026-11-15 用户报假可供性）：细栏唯一交互=点，
+                    // 滑动不再被 16dp 微滚余量消费；展开/全屏档照常滚动（长列表视口）。
+                    .verticalScroll(rememberScrollState(), enabled = expanded)
+                    .padding(
+                        horizontal = AppDimens.space16,
+                        // 超折叠垂直 padding 归零：字段 56dp 贴满细栏，消掉微滚余量
+                        //（space0 token，非裸 dp）。
+                        vertical = if (expanded) AppDimens.space8 else AppDimens.space0,
+                    ),
             ) {
                 content()
             }

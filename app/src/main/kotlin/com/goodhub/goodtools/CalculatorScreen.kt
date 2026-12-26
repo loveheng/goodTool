@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -246,7 +248,6 @@ fun CalculatorScreen(
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val focusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
 
     // ---- 副作用编排（scope 绑定组合，离屏取消）----
     // 草稿恢复：读持久化内容覆盖示例（首启/恢复时 userEdited 仍为 false 才生效）。
@@ -263,12 +264,12 @@ fun CalculatorScreen(
             if (vm.pendingDelete.value == p) vm.clearPendingDelete()
         }
     }
-    // 裂变后焦点落点生效（收敛到最后一个新块行尾）。
+    // 裂变/插入后焦点落点：安静纸面改版后列表行为只读账本（无可聚焦输入框），焦点语义由
+    // 工作页自身承接（CalcBlockEditor 进入即聚焦本块输入，键 index 变更亦重聚焦）。
+    // 屏级 requestFocus 作用于未挂载的 FocusRequester 会抛 IllegalStateException
+    //（真机 crash 实录 2026-12-21，dropbox 五连崩）——此处只消费落点，不再代请求焦点。
     LaunchedEffect(focusTarget) {
-        if (focusTarget in fieldValues.indices) {
-            focusRequesters[focusTarget]?.requestFocus()
-            vm.consumeFocusTarget()
-        }
+        if (focusTarget != -1) vm.consumeFocusTarget()
     }
     // 草稿保存失败升为可见提示（不静默蒸发）。
     LaunchedEffect(saveError) {
@@ -360,10 +361,14 @@ fun CalculatorScreen(
             // 区块布局（2026-11-14 用户裁决）：每行升级为「区块」——输入行 + 结果/错误独立行，
             // 块体随内容生长（结果出现即多一行，长表达式/多候选不挤右缘）。
             // 旧「右缘定宽结果列 + twoLine 测量迟滞」机器整体拆除。
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = AppDimens.space8)) {
+            // P1b 删除收合：块被满滑删除后容器高度平滑收合（下补不再瞬跳）。
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(tween(200))
+                    .padding(vertical = AppDimens.space8),
+            ) {
                     for (i in fieldValues.indices) {
-                        val rowFocus = remember { FocusRequester() }
-                        focusRequesters[i] = rowFocus
                         val view = results.getOrNull(i)
                         val requester = remember(i) { BringIntoViewRequester() }
                         val resultText = if (view?.ok == true) view.text.orEmpty() else null
@@ -491,11 +496,12 @@ fun CalculatorScreen(
 
         val notice = fissionNotice
         if (notice != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(notice, style = AppType.micro, color = AppPalette.l1Info, modifier = Modifier.weight(1f))
-                TextButton(onClick = { vm.undo() }) { Text("撤销", color = AppPalette.l1Info) }
-                TextButton(onClick = { vm.dismissFissionNotice() }) { Text("知道了", color = AppPalette.textMuted) }
-            }
+            // 满滑即删配套（2026-11-15 裁决 b）：撤销横幅 5 秒自动消失（UndoNoticeBar）。
+            UndoNoticeBar(
+                message = notice,
+                onUndo = { vm.undo() },
+                onTimeout = { vm.dismissFissionNotice() },
+            )
             AppDivider()
         }
     }

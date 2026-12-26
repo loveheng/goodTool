@@ -38,6 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.ScaffoldDefaults
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -115,6 +118,10 @@ fun AppShell(runtime: GoodToolsRuntime) {
             containerColor = AppPalette.surface,
             snackbarHost = { SnackbarHost(snackbar) },
             // 域子页 / 服务页全屏 push：底栏隐藏（push 层不存在 Tab 语义），返回即回列表。
+            // 地图页 edge-to-edge（2026-11-14）：零内容 inset——地图画到物理屏边（状态栏/
+            // 导航栏之下），悬浮层 inset 自理；其他页保持 Scaffold 默认安全区（零回归）。
+            contentWindowInsets = if (detail == "geo") WindowInsets(0, 0, 0, 0)
+            else ScaffoldDefaults.contentWindowInsets,
             bottomBar = {
                 if (detail == null && !servicePage) {
                     NavigationBar(containerColor = AppPalette.surfaceRaised) {
@@ -152,9 +159,14 @@ fun AppShell(runtime: GoodToolsRuntime) {
             ) {
                 Column(
                     modifier = Modifier
-                        .widthIn(max = AppDimens.contentMaxWidth)
+                        // 地图页全屏（2026-11-15 审查裁决）：绕开 720dp 宽闸与横向边距——
+                        // 画布在任何屏宽（宽屏/分屏/平板）都贴边全幅；其他页保持安全宽。
+                        .widthIn(max = if (detail == "geo") Dp.Infinity else AppDimens.contentMaxWidth)
                         .fillMaxHeight()
-                        .padding(horizontal = AppDimens.space16, vertical = AppDimens.space8),
+                        .then(
+                            if (detail == "geo") Modifier
+                            else Modifier.padding(horizontal = AppDimens.space16, vertical = AppDimens.space8),
+                        ),
                 ) {
                     when {
                         servicePage -> McpServiceScreen(
@@ -232,7 +244,11 @@ private fun DomainContent(
             runtime.geoLbsPort,
             runtime.geoPort,
             runtime.locationSensor,
-            runtime.geoFavoritePort,
+            runtime.geoMarkerPort,
+            runtime.geoMeasurePort,
+            runtime.geoSketchPort,
+            runtime.offlineMapPort,
+            runtime.geoTrackPort,
             runtime.weatherPort,
             runtime.weatherCityPort,
             onBack,

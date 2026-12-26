@@ -34,10 +34,17 @@ import com.goodhub.goodtools.core.ports.CalendarSnapshotPort
 import com.goodhub.goodtools.core.ports.GeoLbsPort
 import com.goodhub.goodtools.core.ports.GeoMapPort
 import com.goodhub.goodtools.core.ports.GeoPort
+import com.goodhub.goodtools.core.ports.OfflineMapPort
 import com.goodhub.goodtools.core.ports.WeatherPort
 import com.goodhub.goodtools.core.service.GeoFavoriteActors
 import com.goodhub.goodtools.core.service.GeoLastLocationActor
+import com.goodhub.goodtools.core.service.GeoMeasureActors
+import com.goodhub.goodtools.core.service.GeoSketchActors
+import com.goodhub.goodtools.core.service.KvGeoSketchStore
 import com.goodhub.goodtools.core.service.KvFavoritePlaceStore
+import com.goodhub.goodtools.core.service.KvGeoMarkerStore
+import com.goodhub.goodtools.core.service.KvGeoMeasureStore
+import com.goodhub.goodtools.core.service.KvGeoTrackStore
 import com.goodhub.goodtools.core.service.KvMarkerStore
 import com.goodhub.goodtools.core.service.KvWeatherCityStore
 import com.goodhub.goodtools.core.service.SettingsActors
@@ -130,6 +137,29 @@ class GoodToolsRuntime(private val context: Context) {
     /** 收藏地点类型化端口：增删经 dispatchUser，写后回最新列表。 */
     val geoFavoritePort: GeoFavoritePort by lazy { GeoFavoritePort(favoriteStore, gateway) }
 
+    /** 测距结果持久化（多层同显）：UI 只读与 Actor 写共用同一实例。 */
+    val geoMeasureStore: KvGeoMeasureStore by lazy { KvGeoMeasureStore(kv) }
+    val geoMeasurePort: GeoMeasurePort by lazy { GeoMeasurePort(geoMeasureStore, gateway) }
+
+    /** 离线地图端口（自由标注 P2）：包装 AMap OfflineMapManager，供图层面板下载/删除管理。 */
+    val offlineMapPort: OfflineMapPort by lazy { AmapOfflineMapPort(context) }
+
+    /** 徒手画线持久化（自由标注③）：UI 只读与网关 Actor 写共用同一实例，避免双源漂移。 */
+    val geoSketchStore: KvGeoSketchStore by lazy { KvGeoSketchStore(kv) }
+    val geoSketchPort: GeoSketchPort by lazy { GeoSketchPort(geoSketchStore, gateway) }
+
+    /** 地图标记持久化（trip-plan S2）：UI 只读与网关 Actor 写共用同一实例，避免双源漂移。 */
+    val geoMarkerStore: KvGeoMarkerStore by lazy { KvGeoMarkerStore(kv) }
+
+    /** 地图标记类型化端口：CRUD 经 dispatchUser（marker/group 命令族），写后回最新快照。 */
+    val geoMarkerPort: GeoMarkerPort by lazy { GeoMarkerPort(geoMarkerStore, gateway) }
+
+    /** 轨迹类型化端口（geo S2）：track 命令族经 dispatchUser，start 成功拉起前台采集服务。 */
+    val geoTrackPort: GeoTrackPort by lazy { GeoTrackPort(geoTrackStore, gateway) { TrackRecordingService.start(context) } }
+
+    /** 轨迹持久化（geo S2）：采集服务增量落盘与网关 Actor 写共用同一实例，避免双源漂移。 */
+    val geoTrackStore: KvGeoTrackStore by lazy { KvGeoTrackStore(kv) }
+
     /** 计算器草稿类型化端口：读经 Repository（R5），写经 dispatchUser（R1）。 */
     val draftPort: DraftPort by lazy { DraftPort(settingsRepository, gateway) }
 
@@ -203,6 +233,8 @@ class GoodToolsRuntime(private val context: Context) {
         // 日历 W 档由 buildDefaultToolFace 内的 registerCalendarActors 登记（同一实例）。
         SettingsActors(settingsRepository).register(gateway)
         GeoFavoriteActors(favoriteStore, favoriteStore).register(gateway)
+        GeoMeasureActors(geoMeasureStore).register(gateway)
+        GeoSketchActors(geoSketchStore).register(gateway)
         val cities = weatherCityStore
         WeatherCityActors(cities, cities).register(gateway)
         GeoLastLocationActor(kv).register(gateway)
@@ -212,6 +244,10 @@ class GoodToolsRuntime(private val context: Context) {
 
     /** 仅由前台 Activity 调用：恢复上次 HTTP 服务开关（Binder 通道不需要本控）。 */
     fun restoreIfNeeded() {
+        // 预热工具面（trip-plan 弹框化录入修复）：marker/trip 的用户侧命令注册随
+        // buildToolFace 发生，必须早于任何 UI 写路径（弹框/面板 dispatchUser），
+        // 否则 USER_COMMAND_NOT_REGISTERED（2026-12-22 模拟器自动化复现）。
+        toolFace
         controller.restoreIfNeeded()
     }
 
@@ -230,6 +266,8 @@ class GoodToolsRuntime(private val context: Context) {
             markers = calendarMarkerStore,
             gateway = gateway,
             webKeyFallback = BuildConfig.AMAP_DEFAULT_KEY.takeIf { it.isNotBlank() },
+            geoMarkers = geoMarkerStore,
+            geoFavorites = favoriteStore,
         )
     }
 }
