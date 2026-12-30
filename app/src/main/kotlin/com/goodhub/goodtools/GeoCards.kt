@@ -63,6 +63,8 @@ fun GeoSearchCard(
     onPick: (PlaceView) -> Unit,
     /** 收藏此地点（B 方案快照来源一）：预填名称/地址/坐标，切收藏 tab。 */
     onFavorite: (PlaceView) -> Unit = {},
+    /** Key 缺失类错误的「去设置配置 Key」动作入口（geo.md 配置引导承诺）。 */
+    onOpenSettings: () -> Unit = {},
 ) {
     // 搜索输入已上收为面板门面（spec §5：门面即真搜索框），本卡只承载结果列表。
     Column(verticalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
@@ -71,7 +73,14 @@ fun GeoSearchCard(
         } else if (view == null) {
             EmptyState("输入关键词搜索地点", "geocode + POI 双源合并，与 MCP 工具面同源")
         } else if (!view.ok) {
-            ErrorLine(view.errorCode ?: "ERROR", view.message)
+            val code = view.errorCode ?: "ERROR"
+            // geo.md 承诺「引导 UI 弹配置卡片」：Key 缺失类错误给出去设置的动作入口。
+            ErrorLine(
+                code,
+                view.message,
+                actionLabel = if ("KEY_MISSING" in code) "去设置配置 Key" else null,
+                onAction = if ("KEY_MISSING" in code) onOpenSettings else null,
+            )
         } else {
             if (view.places.isEmpty()) EmptyState("查无此地点")
             // 截断 10 条（对齐基线 >10 条截断口径）。

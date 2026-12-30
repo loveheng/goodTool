@@ -525,9 +525,42 @@ class GeoToolTest {
     }
 
     @Test
-    fun `transit 缺 city MISSING_ARGUMENT（给出自愈指引）`() {
+    fun `transit 缺 city 由起点自动逆推注入城市`() {
+        val derivedHttp = MockHttp(
+            linkedMapOf(
+                "/v3/geocode/regeo" to regeoResponse,
+                "/v3/direction/transit/integrated" to drivingResponse,
+            ),
+        )
+        val t = buildGeoTool(MockSensor(), derivedHttp)
+        val r = t.call(
+            "geo_route",
+            linkedMapOf(
+                "from" to linkedMapOf("lat" to 39.9, "lng" to 116.4),
+                "to" to linkedMapOf("lat" to 39.91, "lng" to 116.4),
+                "mode" to "transit",
+            ),
+        )
+        assertTrue(!r.isError) { "expected success, got: ${r.errorMessage}" }
+        assertEquals("北京市", derivedHttp.calls.last { it.path == "/v3/direction/transit/integrated" }.query["city"])
+    }
+
+    @Test
+    fun `transit 缺 city 逆推未果 MISSING_ARGUMENT（含自愈指引）`() {
+        // regeo 返回空数组（高德对无法识别城市的口径）→ 逆推失败 → 显式缺参不静默兜底。
+        val emptyCityHttp = MockHttp(
+            linkedMapOf(
+                "/v3/geocode/regeo" to linkedMapOf<String, Any?>(
+                    "status" to "1",
+                    "regeocode" to linkedMapOf<String, Any?>(
+                        "addressComponent" to linkedMapOf<String, Any?>("city" to emptyList<Any?>()),
+                    ),
+                ),
+            ),
+        )
+        val t = buildGeoTool(MockSensor(), emptyCityHttp)
         val err = errorOf(
-            tool.call(
+            t.call(
                 "geo_route",
                 linkedMapOf(
                     "from" to linkedMapOf("lat" to 39.9, "lng" to 116.4),

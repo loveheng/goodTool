@@ -189,6 +189,7 @@ fun GeoScreen(
     onBack: () -> Unit,
     showBack: Boolean = true,
     onMessage: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1058,6 +1059,7 @@ fun GeoScreen(
                     view = searchView,
                     loading = searching,
                     onPick = { place -> pick(place) },
+                    onOpenSettings = onOpenSettings,
                     onFavorite = { place ->
                         // 收藏此地点（2026-12-22 裁决：收藏只在地图触发）：搜索结果直接弹
                         // 收藏框预填名称/地址/坐标，与地图长按/POI 点击共用同一弹框。

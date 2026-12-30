@@ -236,13 +236,30 @@ fun EmptyState(
     }
 }
 
-/** 错误行：机器码 + 人话（danger 色与文字双通道），可选自愈建议。 */
+/** 错误行：机器码 + 人话（danger 色与文字双通道），可选自愈建议与可选动作入口（如「去设置」）。 */
 @Composable
-fun ErrorLine(code: String, message: String?, suggestion: String? = null, modifier: Modifier = Modifier) {
+fun ErrorLine(
+    code: String,
+    message: String?,
+    suggestion: String? = null,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Column(modifier = modifier.fillMaxWidth()) {
         Text("$code：${message ?: "未知错误"}", style = AppType.compact, color = AppPalette.danger)
         if (suggestion != null) {
             Text(suggestion, style = AppType.micro, color = AppPalette.textMuted)
+        }
+        if (actionLabel != null && onAction != null) {
+            Text(
+                "→ $actionLabel",
+                style = AppType.compact,
+                color = AppPalette.l1Info,
+                modifier = Modifier
+                    .padding(top = AppDimens.space4)
+                    .clickable(onClick = onAction),
+            )
         }
     }
 }

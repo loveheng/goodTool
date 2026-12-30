@@ -587,7 +587,7 @@ internal class GeoRouteSub(private val http: GeoHttpProvider) : SubAction {
     override val description =
         "多模态路径规划（driving 驾车 / walking 步行 / bicycling 骑行 / transit 公交），" +
             "出总耗时、总距离、驾车打车费用与关键转向步骤。" +
-            "注意：mode=transit 时 city 必填（高德强制要求，缺则返回 MISSING_ARGUMENT）。" +
+            "注意：mode=transit 时 city 缺省会由起点坐标自动逆推（逆推未果才返回 MISSING_ARGUMENT）。" +
             "算打车/油费或 ETA 常配合 math_utility.calc_eval，出图配合 geo_static_map。"
 
     override val paramSignature =
@@ -605,19 +605,29 @@ internal class GeoRouteSub(private val http: GeoHttpProvider) : SubAction {
         if (mode !is String || mode !in ROUTE_MODES) {
             return err("INVALID_ARGUMENT", "缺少或非法参数 mode（仅支持 ${ROUTE_MODES.joinToString(" / ")}）")
         }
-        val city = params["city"]
-        if (mode == "transit" && (city !is String || city.isBlank())) {
-            // 已知限制：city 自动逆推（由起点反查）暂未纳入，显式报错并给出自愈指引。
-            return err(
-                "MISSING_ARGUMENT",
-                "mode=transit 时 city 必填（高德公交换乘强制要求城市名）；" +
-                    "可先以起点坐标调用 geo_reverse 取得 city 再规划",
-            )
-        }
-
+        val cityParam = params["city"]
         val sys = systemOf(params["coordSystem"])
         val gFrom = CoordConvert.normalize(from, sys, CoordSystem.GCJ02)
         val gTo = CoordConvert.normalize(to, sys, CoordSystem.GCJ02)
+
+        // transit 的 city（高德公交换乘强制）：缺省时由起点坐标逆推（geo.md「缺则内核自动逆推」承诺）；
+        // 逆推失败不静默兜底——保留显式 MISSING_ARGUMENT 并说明已尝试逆推。
+        val resolvedCity: String? = if (cityParam is String && cityParam.isNotBlank()) {
+            cityParam.trim()
+        } else if (mode == "transit") {
+            deriveCityFromReverse(http, gFrom)
+        } else {
+            null
+        }
+        if (mode == "transit" && resolvedCity == null) {
+            return err(
+                "MISSING_ARGUMENT",
+                "mode=transit 时 city 必填（高德公交换乘强制要求城市名）；" +
+                    "已尝试由起点坐标自动逆推未果（起点可能位于高德无法识别行政区划的区域），" +
+                    "请显式传 city 或先调用 geo_reverse 核对起点所在城市",
+            )
+        }
+
         val strategy = parseInt(params["strategy"])
 
         val query = linkedMapOf(
@@ -625,7 +635,13 @@ internal class GeoRouteSub(private val http: GeoHttpProvider) : SubAction {
             "destination" to locQuery(gTo),
         )
         if (strategy != null) query["strategy"] = "$strategy"
-        if (mode == "transit") query["city"] = (city as String).trim()
+        if (mode == "transit") {
+            // 判空收在本分支内：transit 走到这里 resolvedCity 必非空，smart cast 后入 String 查询。
+            if (resolvedCity == null) {
+                return err("MISSING_ARGUMENT", "mode=transit 时 city 解析为空")
+            }
+            query["city"] = resolvedCity
+        }
 
         return amapGet(http, directionPath(mode), query) { body ->
             val r = parseRouteBody(body)
@@ -642,6 +658,20 @@ private fun directionPath(mode: String): String = when (mode) {
     "bicycling" -> "/v3/direction/bicycling"
     "transit" -> "/v3/direction/transit/integrated"
     else -> "/v3/direction/driving"
+}
+
+/** 由起点坐标（GCJ-02）逆推城市名（transit city 缺省自愈）：调 `/v3/geocode/regeo`
+ *  取 `addressComponent.city`。高德对无法识别城市的场景会把 city 返回为空数组——
+ *  空值/缺失/任何调用异常一律视为逆推失败返 null，由调用方显式报 MISSING_ARGUMENT
+ *  （说明已尝试逆推，不静默兜底）。 */
+private fun deriveCityFromReverse(http: GeoHttpProvider, gFrom: GeoPoint): String? {
+    val body: Map<String, Any?> = try {
+        http.get("/v3/geocode/regeo", linkedMapOf("location" to locQuery(gFrom)))
+    } catch (e: Exception) {
+        return null
+    }
+    val comp = (body["regeocode"] as? Map<*, *>)?.get("addressComponent") as? Map<*, *> ?: return null
+    return (comp["city"] as? String)?.trim()?.takeIf { it.isNotBlank() }
 }
 
 /** 解析高德路径响应（driving/walking/bicycling 走 `route.paths`，transit 走 `route.transits`），

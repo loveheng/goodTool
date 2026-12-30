@@ -181,6 +181,7 @@ fun AppShell(runtime: GoodToolsRuntime) {
                             showBack = true,
                             onMessage = onMessage,
                             onOpenCapabilities = { selectTab(1) },
+                            onOpenSettings = { selectTab(2) },
                         )
                         tab == 0 -> Column {
                             // 首页本体 = 钉住域二级页直接内嵌（旧版决策：不叠任何外层 UI）。
@@ -192,6 +193,7 @@ fun AppShell(runtime: GoodToolsRuntime) {
                                 showBack = false,
                                 onMessage = onMessage,
                                 onOpenCapabilities = { selectTab(1) },
+                                onOpenSettings = { selectTab(2) },
                             )
                         }
                         tab == 1 -> CapabilitiesScreen(
@@ -229,6 +231,7 @@ private fun DomainContent(
     showBack: Boolean,
     onMessage: (String) -> Unit,
     onOpenCapabilities: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     when (domain) {
         "calculator" -> CalculatorScreen(runtime.calculatorPort, onBack, showBack, onMessage, runtime.draftPort)
@@ -254,6 +257,7 @@ private fun DomainContent(
             onBack,
             showBack,
             onMessage,
+            onOpenSettings = onOpenSettings,
         )
         "weather" -> WeatherScreen(
             runtime.weatherPort,
