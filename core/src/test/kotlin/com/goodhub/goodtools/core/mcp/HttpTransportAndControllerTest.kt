@@ -170,6 +170,24 @@ class McpControllerTest {
     }
 
     @Test
+    fun `fg unavailable 降级为 lastError 透出且服务 fail-open 续跑`() {
+        val kv = InMemoryKv()
+        val c = McpController(
+            kv,
+            { stubFace },
+            foregroundStarter = { throw IllegalStateException("no foreground available") },
+        )
+        try {
+            c.enable()
+            // fail-open：保活受限不阻断 HTTP 服务（仅回环可达），错误必须进 lastError 供调试页状态行透出。
+            assertTrue(c.running)
+            assertTrue(c.lastError.orEmpty().contains("保活受限"))
+        } finally {
+            c.disable() // 释放 8765：同 JVM 后续 McpControllerTest 仍要绑同端口
+        }
+    }
+
+    @Test
     fun `冷启动恢复 生成 token 并按开关自动起服务`() {
         val kv = InMemoryKv()
         val c = McpController(kv, { stubFace })
