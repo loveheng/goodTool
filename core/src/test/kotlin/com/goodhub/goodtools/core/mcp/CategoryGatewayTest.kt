@@ -123,6 +123,7 @@ class CategoryGatewayTest {
 
         @Suppress("UNCHECKED_CAST")
         val props = (s["inputSchema"] as Map<String, Any?>)["properties"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
         val action = props["action"] as Map<String, Any?>
         assertEquals(listOf("echo"), action["enum"])
         assertTrue(props.containsKey("params"))

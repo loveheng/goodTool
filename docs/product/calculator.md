@@ -1,9 +1,11 @@
 ---
 status: active
-updated: 2026-10-19
+updated: 2026-12-30
 ---
 
 # goodTools · 计算器能力（普通计算 + 单位换算）
+
+> **现状落点（阶段 3 切换后）**：工程已切 Kotlin 原生（`:core` 纯 JVM 内核 + `:app` Compose UI）；正文 Dart/Flutter 实现表述（`lib/**` 路径、`dart:io`、`package:timezone`、flutter_map 等）一律读作**历史设计基线**，能力契约面（action 名/错误码/坐标语义/出参形状）仍经 `ContractFreezeTest` 契约冻结对账有效。现状代码落点唯一事实源 = `docs/project/index.md`；工程规范 = `docs/project/coding-standards.md`。
 
 ## 范围
 

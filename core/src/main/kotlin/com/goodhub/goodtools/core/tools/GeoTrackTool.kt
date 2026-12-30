@@ -20,6 +20,7 @@ internal abstract class GeoTrackWriteSub : SubAction {
 /** UserCommandResult → SubActionResult 桥接：成功透传 data，失败渲染 [code] msg。 */
 internal fun actorToResult(r: com.goodhub.goodtools.core.action.UserCommandResult): SubActionResult =
     if (r.ok) {
+        @Suppress("UNCHECKED_CAST")
         jsonSuccess(r.data as Map<String, Any?>)
     } else {
         SubActionResult.error(r.errorCode ?: "UNKNOWN", "geo.track: ${r.errorCode}：${r.message}")

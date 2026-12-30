@@ -4,7 +4,10 @@
 // F1（tools/call 的 _async + onEvent 终帧切片）与 B1（per-call ≤5s 超时）逐字保留。
 package com.goodhub.goodtools
 
+import android.content.Intent
+import android.os.IBinder
 import android.util.Log
+import com.goodhub.goodtools.core.ports.BinderConnectionState
 import com.zzh.goodhub.mcp.IMcpCallback
 import com.zzh.goodhub.mcp.plugin.GoodHubPluginService
 import org.json.JSONObject
@@ -28,6 +31,17 @@ class McpBinderService : GoodHubPluginService(SERVER_ID, SERVER_TITLE) {
         super.onCreate()
         // 首调前触发懒装配（纯 JVM，无需等任何 Dart entrypoint 就绪信号）。
         GoodToolsApp.runtime(this).binderServer
+    }
+
+    /** 连接状态上报（ui-rewrite #23）：绑定→已连接、解绑→已断连，经端口透出调试页。 */
+    override fun onBind(intent: Intent?): IBinder {
+        GoodToolsApp.runtime(this).binderStatus.report(BinderConnectionState.CONNECTED)
+        return super.onBind(intent)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        GoodToolsApp.runtime(this).binderStatus.report(BinderConnectionState.DISCONNECTED)
+        return super.onUnbind(intent)
     }
 
     override fun handleJsonRpc(jsonRpcRequest: String): String {
@@ -78,6 +92,8 @@ class McpBinderService : GoodHubPluginService(SERVER_ID, SERVER_TITLE) {
     }
 
     override fun onDestroy() {
+        // 销毁兜底：服务被回收时可能未经 onUnbind（同态上报幂等跳过）。
+        GoodToolsApp.runtime(this).binderStatus.report(BinderConnectionState.DISCONNECTED)
         executor.shutdownNow()
         hostCallback = null
         super.onDestroy()

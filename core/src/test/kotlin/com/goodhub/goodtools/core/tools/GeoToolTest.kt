@@ -124,7 +124,11 @@ private val amapFailResponse = linkedMapOf<String, Any?>(
 private fun parse(r: SubActionResult): Map<String, Any?> =
     parseToPlain(r.content.first()["text"] as String) as Map<String, Any?>
 
+@Suppress("UNCHECKED_CAST")
 private fun errorOf(r: SubActionResult): Map<String, Any?> = parse(r)["error"] as Map<String, Any?>
+
+@Suppress("UNCHECKED_CAST")
+private fun firstMapOf(items: List<*>): Map<String, Any?> = items.first() as Map<String, Any?>
 
 class GeoToolTest {
 
@@ -162,6 +166,7 @@ class GeoToolTest {
         val schema = tool.toSchema()
         @Suppress("UNCHECKED_CAST")
         val props = (schema["inputSchema"] as Map<String, Any?>)["properties"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
         val enums = ((props["action"] as Map<String, Any?>)["enum"] as List<String>).sorted()
         assertEquals(
             listOf(
@@ -386,7 +391,7 @@ class GeoToolTest {
         assertEquals(true, j["success"])
         assertEquals(1L, j["count"])
         val results = j["results"] as List<*>
-        val first = results.first() as Map<String, Any?>
+        val first = firstMapOf(results)
         assertEquals(39.9042, first["lat"] as Double, 1e-6)
         assertEquals(116.4074, first["lng"] as Double, 1e-6)
         assertEquals("北京市", first["city"])
@@ -451,7 +456,7 @@ class GeoToolTest {
         val j = run("geo_search_poi", linkedMapOf("keywords" to "腾讯大厦"))
         assertEquals(true, j["success"])
         assertEquals(1L, j["count"])
-        val poi = (j["pois"] as List<*>).first() as Map<String, Any?>
+        val poi = firstMapOf(j["pois"] as List<*>)
         assertEquals("腾讯大厦", poi["name"])
         assertEquals(39.9042, poi["lat"] as Double, 1e-6)
         assertEquals(120.0, poi["distance"])
@@ -496,7 +501,7 @@ class GeoToolTest {
         assertEquals(38.5, j["taxiCost"])
         val steps = j["steps"] as List<*>
         assertEquals(1, steps.size)
-        assertEquals("沿深南大道向东行驶", (steps.first() as Map<String, Any?>)["instruction"])
+        assertEquals("沿深南大道向东行驶", firstMapOf(steps)["instruction"])
         assertEquals("driving", j["mode"])
         assertEquals("/v3/direction/driving", http.calls.last().path)
     }

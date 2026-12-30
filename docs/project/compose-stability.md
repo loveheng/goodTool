@@ -30,13 +30,15 @@ toolbox run compose-stability --json            # 快速预检：只读已有报
 
 | 指标 | 值 | 门禁阈值 |
 |------|----|----------|
-| `totalComposables` | 336 | — |
-| `restartableComposables` | 335 | — |
-| `skippableComposables` | 217 | ≥ 217（不得低于） |
-| `knownUnstableArguments` | 14 | ≤ 14（不得高于） |
+| `totalComposables` | 428 | — |
+| `restartableComposables` | 426 | — |
+| `skippableComposables` | 278 | ≥ 278（不得低于） |
+| `knownUnstableArguments` | 20 | ≤ 20（不得高于） |
 | `markedStableClasses` | 0 | 由 conf 声明的项目外类不计入本模块类统计 |
 
 阈值写在 `scripts/agent-tools/compose-stability.sh` 头部；UI 增长导致指标自然上升时，按实测上调基线并把理由留进该文件注释，禁止直接放宽阈值掩盖退化。
+
+复核（2026-12-31 用户拍板）：走查期 UI 增长按实测上调基线——skippable 217→278、unstable 14→20、restartable 335→426；unstable 增量为新增 Port/ViewModel 装配注入对象（预期 unstable，不纳入声明）。
 
 ## 稳定性声明口径
 

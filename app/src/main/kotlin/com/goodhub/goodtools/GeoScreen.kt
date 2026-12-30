@@ -114,6 +114,7 @@ import com.goodhub.goodtools.core.service.SavedMeasure
 import com.goodhub.goodtools.core.service.SavedSketch
 import com.goodhub.goodtools.core.service.TrackStatus
 
+import com.goodhub.goodtools.core.mcp.LocationFailureReason
 import com.goodhub.goodtools.core.mcp.LocationSensorProvider
 import com.goodhub.goodtools.core.ports.GeoSearchView
 import com.goodhub.goodtools.core.ports.GeoLbsPort
@@ -474,7 +475,15 @@ fun GeoScreen(
             scope.launch {
                 locating = false
                 if (reading == null) {
-                    notice = "定位不可用（检查位置权限与系统定位开关）"; noticeOk = false
+                    // 失败分级（ui-rewrite #9）：按 lastFailure 分档提示，可自愈路径（权限/开关）优先明示。
+                    val reason = locationSensor.lastFailure()?.reason
+                    notice = when (reason) {
+                        LocationFailureReason.NO_PERMISSION -> "定位不可用：未授予定位权限，请在系统设置授权后重试"
+                        LocationFailureReason.SWITCH_OFF -> "定位不可用：系统定位开关未开启，开启后点「我的位置」重试"
+                        LocationFailureReason.UNAVAILABLE -> "定位不可用：本机无可用定位源"
+                        LocationFailureReason.NO_FIX, null -> "定位不可用：暂取不到位置，请到空旷处重试"
+                    }
+                    noticeOk = false
                 } else {
                     // GPS 读数是 WGS-84；原生地图渲染要求 GCJ-02（LBS 选点天然 GCJ-02）。
                     val gcj = CoordConvert.wgs84ToGcj02(GeoPoint(reading.lat, reading.lng))
@@ -977,6 +986,8 @@ fun GeoScreen(
         GeoTopOverlay(
             statusText = statusText,
             mapBearing = mapBearing,
+            compassText = compassText,
+            compassAzimuth = compassAzimuth,
             pickActive = pickMode != null,
             onExitPick = { pickMode = null },
             notice = notice,
@@ -1408,13 +1419,15 @@ private fun BoxScope.GeoTrackOverlay(
 }
 
 /**
- * 顶部悬浮层：定位权限引导卡 + 状态胶囊（选点/定位/notice）。从 GeoScreen 主体抽离（性能调优拆分）。
+ * 顶部悬浮层：定位权限引导卡 + 方位胶囊 + 状态胶囊（选点/定位/notice）。从 GeoScreen 主体抽离（性能调优拆分）。
  * 空闲默认态整体不渲染（无文本且地图未旋转时无残留）。
  */
 @Composable
 private fun GeoTopOverlay(
     statusText: String,
     mapBearing: Float,
+    compassText: String?,
+    compassAzimuth: Float,
     pickActive: Boolean,
     notice: String?,
     noticeOk: Boolean,
@@ -1443,6 +1456,41 @@ private fun GeoTopOverlay(
                 actionLabel = "去授权",
                 onAction = { openAppSettings(context) },
             )
+        }
+
+        // 方位胶囊（罗盘死状态裁决 A 2026-12-30）：磁力计方位常显——指北 needle 仅旋转态出现，
+        // 本胶囊是 heading 的唯一 UI 消费面；无读数（无磁力计）不渲染，空闲态仍遵守无噪音口径。
+        compassText?.let { heading ->
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppDimens.space8),
+                    modifier = Modifier
+                        .background(
+                            AppPalette.surfaceRaised.copy(alpha = 0.72f),
+                            RoundedCornerShape(AppDimens.space20),
+                        )
+                        .border(
+                            AppDimens.borderWidth,
+                            AppPalette.hairline,
+                            RoundedCornerShape(AppDimens.space20),
+                        )
+                        .padding(horizontal = AppDimens.space12, vertical = AppDimens.space8),
+                ) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowUp,
+                        contentDescription = "指北方向，方位角 $heading",
+                        tint = AppPalette.l1Info,
+                        modifier = Modifier
+                            .size(AppDimens.space16)
+                            .graphicsLayer { rotationZ = -compassAzimuth },
+                    )
+                    Text(heading, style = AppType.telemetry, color = AppPalette.onSurface)
+                }
+            }
         }
 
         // 顶部状态胶囊：无文本且地图未旋转时空胶囊残留一圈底色，直接隐藏。

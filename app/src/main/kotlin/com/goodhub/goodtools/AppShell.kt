@@ -171,6 +171,7 @@ fun AppShell(runtime: GoodToolsRuntime) {
                     when {
                         servicePage -> McpServiceScreen(
                             controller = runtime.controller,
+                            binderStatus = runtime.binderStatus,
                             onBack = { servicePage = false },
                             showBack = true,
                         )

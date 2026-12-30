@@ -100,6 +100,7 @@ class WeatherToolTest {
         @Suppress("UNCHECKED_CAST")
         val props = (buildWeatherTool(NullWeatherProvider()).toSchema()["inputSchema"]
             as Map<String, Any?>)["properties"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
         val actions = ((props["action"] as Map<String, Any?>)["enum"] as List<String>).sorted()
         assertEquals(
             listOf(

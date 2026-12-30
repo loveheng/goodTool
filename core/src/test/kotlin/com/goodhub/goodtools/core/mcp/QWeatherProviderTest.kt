@@ -200,7 +200,7 @@ class QWeatherProviderTest {
         val r = provider().forecast()
         assertEquals(false, r.success)
         assertEquals(WeatherErr.locationUnavailable, r.error!!.code)
-        assertTrue(r.error!!.suggestion != null)
+        assertTrue(r.error.suggestion != null)
         assertTrue(seen.isEmpty()) // 位置都解不出，不该打任何网络请求
     }
 
@@ -223,7 +223,7 @@ class QWeatherProviderTest {
         val r = QWeatherProvider(kv).forecast(lat = 39.9042, lng = 116.4074)
         assertEquals(false, r.success)
         assertEquals(WeatherErr.hostMissing, r.error!!.code)
-        assertTrue(r.error!!.suggestion!!.contains("qweatherapi"))
+        assertTrue(r.error.suggestion!!.contains("qweatherapi"))
     }
 
     @Test
@@ -232,7 +232,7 @@ class QWeatherProviderTest {
         forcedBodyCode = "401"
         val r = provider().forecast(city = "朝阳")
         assertEquals(WeatherErr.unauthorized, r.error!!.code)
-        assertTrue(r.error!!.suggestion!!.contains("Host"))
+        assertTrue(r.error.suggestion!!.contains("Host"))
     }
 
     @Test
@@ -257,7 +257,7 @@ class QWeatherProviderTest {
         val r = provider().forecast(city = "未知之城")
         assertEquals(false, r.success)
         assertEquals(WeatherErr.cityNotFound, r.error!!.code)
-        assertTrue(r.error!!.suggestion!!.contains("经纬度"))
+        assertTrue(r.error.suggestion!!.contains("经纬度"))
     }
 
     // ------------------------------------------------------------------
@@ -379,8 +379,8 @@ class QWeatherProviderTest {
         )
         val r = provider().forecast(city = "朝阳")
         assertEquals(WeatherErr.hostInvalid, r.error!!.code)
-        assertTrue(r.error!!.message.contains("Invalid Host"))
-        assertTrue(r.error!!.suggestion!!.contains("qweatherapi"))
+        assertTrue(r.error.message.contains("Invalid Host"))
+        assertTrue(r.error.suggestion!!.contains("qweatherapi"))
     }
 
     @Test
@@ -397,9 +397,9 @@ class QWeatherProviderTest {
         )
         val r = provider().forecast(city = "朝阳")
         assertEquals(WeatherErr.unauthorized, r.error!!.code)
-        assertTrue(r.error!!.message.contains("安全限制"))
-        assertTrue(!r.error!!.message.contains("鉴权失败"))
-        assertTrue(r.error!!.suggestion!!.contains("控制台"))
+        assertTrue(r.error.message.contains("安全限制"))
+        assertTrue(!r.error.message.contains("鉴权失败"))
+        assertTrue(r.error.suggestion!!.contains("控制台"))
     }
 
     @Test
@@ -415,7 +415,7 @@ class QWeatherProviderTest {
         )
         val r = provider().forecast(city = "朝阳")
         assertEquals(WeatherErr.hostInvalid, r.error!!.code)
-        assertTrue(r.error!!.message.contains("服务不可访问"))
+        assertTrue(r.error.message.contains("服务不可访问"))
     }
 
     @Test
@@ -556,7 +556,7 @@ class QWeatherProviderTest {
         val r = p.air(lat = 39.92, lng = 116.43)
         assertEquals(true, r.success)
         assertEquals("55", r.now!!["aqi"])
-        assertEquals("良", r.now!!["category"])
+        assertEquals("良", r.now["category"])
         assertEquals("/v7/air/now", seen.single().path)
         // 键位隔离：随后同坐标 forecast 不吃 air 缓存，仍发真实请求。
         val f = p.forecast(lat = 39.92, lng = 116.43)

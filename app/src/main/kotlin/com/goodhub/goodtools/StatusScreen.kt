@@ -30,6 +30,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import com.goodhub.goodtools.core.mcp.McpCallEvent
 import com.goodhub.goodtools.core.mcp.McpController
+import com.goodhub.goodtools.core.ports.BinderConnectionState
+import com.goodhub.goodtools.core.ports.BinderStatusPort
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,6 +55,7 @@ private fun statusOf(controller: McpController) = McpStatus(
 @Composable
 fun McpServiceScreen(
     controller: McpController,
+    binderStatus: BinderStatusPort,
     onBack: () -> Unit,
     showBack: Boolean = true,
 ) {
@@ -74,9 +77,13 @@ fun McpServiceScreen(
         }
         controller.addListener(change)
         controller.addCallEventListener(call)
+        // Binder 断连透出（ui-rewrite #23）：状态经端口单点上报，回调统一切主线程刷新快照。
+        val binderChange: () -> Unit = { scope.launch { revision++ } }
+        binderStatus.addListener(binderChange)
         onDispose {
             controller.removeListener(change)
             controller.removeCallEventListener(call)
+            binderStatus.removeListener(binderChange)
         }
     }
     // 回到前台强制刷新：轮询式快照可能滞后（如服务被系统杀掉仍显示运行中）。
@@ -93,6 +100,18 @@ fun McpServiceScreen(
     val status = remember(revision) { statusOf(controller) }
     val runningText = if (status.running) "运行中" else "已停止"
     val runningColor = if (status.running) AppPalette.l1Ok else AppPalette.terminalMuted
+    // Binder 生产通道状态（ui-rewrite #23）：断连显眼（danger），未连接弱化（muted）。
+    val binderText = when (binderStatus.state) {
+        BinderConnectionState.UNBOUND -> "未连接"
+        BinderConnectionState.CONNECTED -> "已连接"
+        BinderConnectionState.DISCONNECTED -> "已断连"
+    }
+    val binderColor = when (binderStatus.state) {
+        BinderConnectionState.CONNECTED -> AppPalette.l1Ok
+        BinderConnectionState.DISCONNECTED -> AppPalette.danger
+        BinderConnectionState.UNBOUND -> AppPalette.terminalMuted
+    }
+    val binderTime = binderStatus.lastChangedAt?.let { " · " + timeFormat.format(Date(it)) } ?: ""
     // 令牌默认掩码；点按行切换全文（P2-10：掩码导致 token 无全文途径，无法配进 MCP 客户端）。
     // 全文展示 30 秒后自动回掩码：防旁人瞥屏泄露，也免去用户手动收回。
     var revealToken by remember { mutableStateOf(false) }
@@ -129,6 +148,11 @@ fun McpServiceScreen(
             }
             Spacer(Modifier.height(AppDimens.space8))
             TelemetryText(status.endpoint)
+            Spacer(Modifier.height(AppDimens.space8))
+            Row(horizontalArrangement = Arrangement.spacedBy(AppDimens.space8)) {
+                TelemetryText(binderText + binderTime, color = binderColor)
+                TelemetryText("Binder 生产通道")
+            }
             Spacer(Modifier.height(AppDimens.space8))
             Text(
                 "令牌：$tokenText（点按切换全文）",

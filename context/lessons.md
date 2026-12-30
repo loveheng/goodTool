@@ -2,8 +2,8 @@
 dev-loop: lessons
 format: v1
 epic: global
-total-merged: 6
-last-merge: 2026-12-21
+total-merged: 9
+last-merge: 2026-12-30
 ---
 
 # lessons
@@ -37,6 +37,8 @@ last-merge: 2026-12-21
 **驱动 px 量级值的 AnimationController 一律 unbounded，可被挤压的 flex 区禁放固定尺寸子件** — 现象: 点全屏 FAB 后面板塌成细条、满屏黄黑溢出条纹（测试 272 异常）| 根因: Flutter 双机制——AnimationController 默认 lowerBound/upperBound=0..1，animateWith 弹簧值在 px 量级（数百）被钳到 1，必须 `AnimationController.unbounded`；RenderFlex 固定子件在 flex 兄弟被挤到 0 高时必溢出（fixed 子件不随 flex 收缩），极端挤压布局需 LayoutBuilder 阈值让位 + FittedBox(scaleDown) 兜底，且挤压目标档位应留非退化余量（呼吸条）| 处置: 驱动 px 量级值的 AnimationController 一律 unbounded；可被挤压到 0 的 flex 区域内禁放固定尺寸子件（LayoutBuilder 阈值隐藏或 FittedBox）；挤压式全屏档留 ≥48px 呼吸条 | 回归: test/calendar_fab_fullscreen_test.dart
 
 **initState 禁读 inherited widget，入场过渡起点置完成态** — 现象: 进日历页整屏空白，测试报 dependOnInheritedWidgetOfExactType<MediaQuery>() called before initState() completed（14 例挂）| 根因: Flutter 机制双坑——AnimationController 默认 value=0，驱动 FadeTransition 时起点全透明（首帧渲染透明→视觉空白）；State 的 late final 字段初始化器读 MediaQuery/inherited widget，首触若发生在 initState 内即在 initState 期间建立依赖（框架断言禁止）| 处置: initState 里把过渡动画置完成态（value=1.0），入场过渡只在切模式时 forward(from:0) 重播；动画控制器时长写死常量，reduced-motion 等 MediaQuery 依赖判断收敛到 build 期调用点；机械规则=initState/字段初始化器禁读 MediaQuery/Theme 等 inherited widget | 回归: test/calendar_strip_midstate_test.dart 全组
+
+**日历长条带甩动卡顿：月网格组合期现算且无会话缓存** — 现象: LazyColumn 长条带甩动 janky 78-80%、帧中位 32-150ms（dumpsys gfxinfo）| 根因: 组合期 remember(y,m){port.monthGrid} 在 UI 线程现算 42 格农历/节气/节假日，且 remember 随条目出屏销毁——每次进屏重算、无会话级缓存；YearBand 每年条目 12 张迷你网格放大成本 | 处置: VM 持月网格缓存（miss 同步兜底 + loadGrids 后台预热窗口），组合期只读缓存；UI 卡顿取证用 gfxinfo reset+甩动+jank% 前后对比 | 回归: 模拟器日历甩动 gfxinfo jank%<20% 基线（2026-12-21 实测 13.4%）(Ref: misc)
 
 ## dart（语言与门禁 · 2026-10-20 归并自 ui-console）
 
@@ -74,6 +76,8 @@ last-merge: 2026-12-21
 
 **面板类升档禁单挂焦点事件，须有用户意图同义的旁路信号兜底** — 现象: BACK 收键盘/降档后再点搜索字段，键盘能弹、面板纹丝不动（用户感知「不搜索就开不了搜索下功能」）| 根因: 升档入口唯一挂 onFocusChanged(isFocused)——降档不清焦点（仅 HIDDEN 清），字段已持焦点时再点无焦点事件，升档通道死锁 | 处置: 补 IME 可见性驱动升档（折叠档+键盘弹起=自动升展开档，snapshotFlow 组合期读值 + LaunchedEffect(imeVisible)），键盘弹起=要输入的旁路信号 | 回归: 真机 geo 面板「BACK 降档后重点字段再点必升档」动线 (Ref: misc)
 
+**第三方 SDK 离线 AAR 的 jni/ abi 面须与目标设备核对** — 现象: 模拟器（x86_64）升级高德 11.3.300 合并 AAR 后地图页纯黑（中央区 RGB=(0,0,0)），冷启非地图页正常；logcat 循环 UnsatisfiedLinkError（GLMapEngine.nativeMainThreadTrigger / AMapNativeGlOverlayLayer.nativeDestroy）| 根因: 官网 11.3.300 离线 AAR 的 jni/ 只带 arm64-v8a + armeabi-v7a，无 x86_64——APK lib/x86_64 缺 libAMapSDK_MAP so，模拟器 GL native 层缺失致渲染黑屏（9.8.3 旧离线件带 x86_64 所以此前正常）；真机 arm64 不受影响 | 处置: 接受模拟器地图黑图为已知限制（语义树冒烟不受影响，仅底图渲染不可见）；SDK 命名陷阱同录：OfflineMapProvince.getCompleteCode() 大写 C、OfflineMapCity.getcompleteCode() 小写 c，两类不一致须分别显式调用 | 回归: 真机 PLQ110 底图渲染非纯黑 + 冻结④ 8 Port 门禁 (Ref: misc)
+
 ## ui（用户层 · 2026-10-24 归并自 ui-console/calculator，2026-10-27 续归）
 
 **push 路由须有 Material/Scaffold 祖先（Flutter 3.47+ 路由不再代包）** — 现象: 页面 push 后整页红屏 No Material widget found | 根因: Flutter 3.47 起 `MaterialRouteTransitionMixin.buildPage` 只包 Semantics 不再包 Material，无 Scaffold 的页面直接 push 缺 Material 祖先 | 处置: capabilities_page.dart 域卡 push 处 `Scaffold(body: pages[domain])` 收口 | 回归: U15 真机点击四域卡进子页 (Ref: push-route-no-material)
@@ -87,6 +91,8 @@ last-merge: 2026-12-21
 **AppBar 标题槽位禁放裸 InkWell，关键导航点击用 GestureDetector(opaque)** — 现象: AppBar 标题槽位（centerTitle 的 title widget）内 InkWell onTap 真机（PLQ110/ColorOS）点不响应，同 AppBar 的 TextButton 正常；widget 测试 tester.tap 一切正常 | 根因: InkWell 的 tap 竞技场在 AppBar 标题槽位真机环境不稳（Impeller/平台手势细节，宿主机无法复现），命中域也偏窄（仅文本+padding）| 处置: 标题类点击直接用 GestureDetector(behavior: HitTestBehavior.opaque)——不依赖 Material 水纹、命中域整个 Padding 区域；不要在 AppBar title 槽放裸 InkWell 承载关键导航 | 回归: test/calendar_year_view_test.dart（点标题进/出年视图两用例）+ 真机点标题切换实测 (Ref: ui-console)
 
 **同一状态量只许一个单位域，跨域换算必须显式归一** — 现象: BottomSheetPanel nestedScroll 桥接真机全路径无效，插桩见 h(0..2 档位分数) 与 collapsedPx(196 像素) 直接比较、snapTo 冲至 Constraints FATAL（height 263567）| 根因: 档位分数域与像素域混用——heightAnim.value 是档位分数（0=折叠/1=展开/2=全屏），桥接按 px 常量运算，比较恒假（降档失效）或 room 无界（升档爆炸）| 处置: 桥接整体改分数域，px 增量经 range 归一（consumedPx/range），吸档目标用分数（AppComponents.kt nestedConnection）| 回归: 真机 geo 面板 P2 三手势（内容上滑吸全屏/下滑降档/拖拽升全屏）(Ref: misc)
+
+**FocusRequester 仅注册未 attach 时 requestFocus 必崩** — 现象: 真机使用计算器即闪退，dropbox data_app_crash 五连崩 FocusRequester is not initialized | 根因: 焦点落点机制在 UI 改版后成死代码——列表行改只读后 FocusRequester 仅注册未 attach，屏级 LaunchedEffect 对其 requestFocus 必抛 IllegalStateException | 处置: 删除未挂载的 requester 注册与屏级代请求；requestFocus 只写在拥有该 requester 的组合作用域内（该组合应用后 effect 才运行，天然已挂载）| 回归: 真机计算器裂变/插入/建块流 pid 存活 + logcat FATAL=0 (Ref: misc)
 
 ## kotlin（Dart→Kotlin 移植与 :core 构建 · 2026-11-10 归并自 native-migration）
 
@@ -118,11 +124,5 @@ last-merge: 2026-12-21
 
 ## 待归并（inbox）
 
-- [计算器] 现象: 真机使用计算器即闪退，dropbox data_app_crash 五连崩 FocusRequester is not initialized | 根因: 焦点落点机制在 UI 改版后成死代码——列表行改只读后 FocusRequester 仅注册未 attach，屏级 LaunchedEffect 对其 requestFocus 必抛 IllegalStateException | 处置: 删除未挂载的 requester 注册与屏级代请求；requestFocus 只写在拥有该 requester 的组合作用域内（该组合应用后 effect 才运行，天然已挂载）| 回归: 真机计算器裂变/插入/建块流 pid 存活 + logcat FATAL=0 (Ref: misc) (Ref: misc)
-
-- [日历] 现象: LazyColumn 长条带甩动 janky 78-80%、帧中位 32-150ms（dumpsys gfxinfo）| 根因: 组合期 remember(y,m){port.monthGrid} 在 UI 线程现算 42 格农历/节气/节假日，且 remember 随条目出屏销毁——每次进屏重算、无会话级缓存；YearBand 每年条目 12 张迷你网格放大成本 | 处置: VM 持月网格缓存（miss 同步兜底 + loadGrids 后台预热窗口），组合期只读缓存；UI 卡顿取证用 gfxinfo reset+甩动+jank% 前后对比 | 回归: 模拟器日历甩动 gfxinfo jank%<20% 基线（2026-12-21 实测 13.4%） (Ref: misc)
-
-- [地图] 现象: 模拟器（x86_64）升级高德 11.3.300 合并 AAR 后地图页纯黑（中央区 RGB=(0,0,0)），冷启非地图页正常；logcat 循环 UnsatisfiedLinkError（GLMapEngine.nativeMainThreadTrigger / AMapNativeGlOverlayLayer.nativeDestroy） | 根因: 官网 11.3.300 离线 AAR 的 jni/ 只带 arm64-v8a + armeabi-v7a，无 x86_64——APK lib/x86_64 缺 libAMapSDK_MAP so，模拟器 GL native 层缺失致渲染黑屏（9.8.3 旧离线件带 x86_64 所以此前正常）；真机 arm64 不受影响 | 处置: 接受模拟器地图黑图为已知限制（语义树冒烟不受影响，仅底图渲染不可见）；SDK 命名陷阱同录：OfflineMapProvince.getCompleteCode() 大写 C、OfflineMapCity.getcompleteCode() 小写 c，两类不一致须分别显式调用 | 回归: 真机 PLQ110 底图渲染非纯黑 + 冻结④ 8 Port 门禁 (Ref: misc)
-
-（空——2026-12-21 归并进 geo/ui 节）
+（空——2026-12-30 归并进 calendar/geo/ui 节）
 

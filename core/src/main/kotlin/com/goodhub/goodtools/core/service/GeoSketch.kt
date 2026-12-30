@@ -58,7 +58,7 @@ class KvGeoSketchStore(
         } catch (e: JsonSyntaxException) {
             throw IllegalArgumentException("geo_sketches 解码失败", e)
         }
-        return arr.map { s -> s.copy(id = s.id, createdAt = s.createdAt, points = s.points ?: emptyList()) }
+        return arr.map { s -> s.copy(id = s.id, createdAt = s.createdAt, points = s.points) }
     }
 
     override fun addSketch(sketch: SavedSketch): String {

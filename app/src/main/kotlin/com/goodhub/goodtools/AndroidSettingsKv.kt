@@ -8,14 +8,17 @@
 // coding-standards 同步端口条目：调用方在 VM 层应置于 IO 调度器）。
 // 旧 goodtools_settings SharedPreferences 经首读一次性迁移（migrated_from_prefs
 // 标记防重放；迁移后旧文件保留不动，不主动删除）。
-// UNCERTAIN: [2026-11-11] 真机首跑未复验（迁移/读写/失败路径），装机走查后删标。
+// 2026-12-30 真机复验通过（PLQ110）：迁移/读写/损坏注入三路径全实证。损坏注入曾实测崩溃循环，
+// 同日裁决 A 后由 CorruptionHandler 自愈（自愈 = 数据清空，登记条目随修复结转）。
 package com.goodhub.goodtools
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.goodhub.goodtools.core.mcp.SettingsKv
@@ -26,6 +29,9 @@ import kotlinx.coroutines.runBlocking
 /** DataStore 顶层单例（同文件多实例会抛 IllegalStateException，框架硬约束）。 */
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(
     name = "goodtools_settings_ds",
+    // KV 损坏自愈（2026-12-30 裁决 A）：损坏即清空重建，启动可用；代价 = 文件内标记/城市/
+    // 设置随损坏一并丢失（geo_markers 同文件）——损坏罕见，换无 CorruptionHandler 的崩溃循环更差。
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 class AndroidSettingsKv(private val context: Context) : SettingsKv {

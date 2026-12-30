@@ -56,10 +56,32 @@ data class CompassReading(
     val accuracy: Int,
 )
 
+/** 定位失败原因分级（ui-rewrite #9）：UI 分档文案的判定键，machine 可解析。 */
+enum class LocationFailureReason {
+    /** 未授予定位权限（应用层可自愈：授权页）。 */
+    NO_PERMISSION,
+    /** 系统定位开关关闭（快捷设置可自愈）。 */
+    SWITCH_OFF,
+    /** 有权限且开关开启，但取不到新鲜读数（超时/读数过旧/弱信号）。 */
+    NO_FIX,
+    /** 定位源不可用（服务缺失/客户端构造失败/未接线）。 */
+    UNAVAILABLE,
+}
+
+/** 最近一次定位失败的分级与明细；明细为原始诊断（异常消息/错误码），仅供遥测。 */
+data class LocationFailure(
+    val reason: LocationFailureReason,
+    val detail: String? = null,
+)
+
 /** 位置与传感器端口：GPS 当前坐标、磁力计航向，经平台实现注入。 */
 interface LocationSensorProvider {
     /** 当前定位；无权限/无硬件返回 null（不抛）。 */
     fun current(): LocationReading?
+
+    /** 最近一次 [current] 失败的分级原因；null = 上次成功或尚未调用。
+     *  默认 null（既有实现免覆盖）；平台实现应记录，UI 据此分档提示（ui-rewrite #9）。 */
+    fun lastFailure(): LocationFailure? = null
 
     /** 磁力计航向；无硬件返回 null（不抛）。 */
     fun compass(): CompassReading?
@@ -73,6 +95,7 @@ interface LocationSensorProvider {
 class NullLocationSensorProvider : LocationSensorProvider {
     override fun current(): LocationReading? = null
     override fun compass(): CompassReading? = null
+    override fun lastFailure(): LocationFailure? = LocationFailure(LocationFailureReason.UNAVAILABLE, "未注入定位源")
 }
 
 private val compassNames = listOf("正北", "东北", "正东", "东南", "正南", "西南", "正西", "西北")

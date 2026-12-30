@@ -38,6 +38,9 @@ class HttpTimeoutException(message: String, cause: Throwable? = null) : IOExcept
 internal object SimpleHttp {
     fun get(url: String, timeoutMs: Long): SimpleResp = try {
         val timeout = timeoutMs.toInt().coerceAtLeast(1)
+        // DEPRECATION 豁免：URL(String) 保持零行为变更（出网四处高危面，lessons#111 同源）；
+        // URI.create 迁移会收紧解析口径，留待专项评估后再动。
+        @Suppress("DEPRECATION")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = false

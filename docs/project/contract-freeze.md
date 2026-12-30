@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-11-11
+updated: 2026-12-30
 ---
 
 # 契约冻结清单（S1-1）
@@ -33,9 +33,9 @@ W 档写命令 5 个（`CALENDAR_WRITE_ACTIONS`，action 名 = `CommandGateway.a
 - **B1 兜底**：非 tools/call 与回调缺失走同步路径，per-call ≤5s 超时（超时回 JSON-RPC `-32000`；dispatch 异常回 `-32603`）。
 - 服务标识：SERVER_ID=`goodtools`，SERVER_TITLE=`GoodTools`。
 
-## 4. 端口面（core/ports/，7 Port）
+## 4. 端口面（core/ports/，9 Port）
 
-`CalculatorPort` `CalendarPort` `CalendarSnapshotPort` `GeoLbsPort` `GeoPort` `GeoLastLocationPort` `WeatherPort`——UI（:app）只消费类型化投影，端口签名冻结（R2/R5 红线载体）。
+`BinderStatusPort`（2026-12-30 扩列：Binder 通道连接状态端口，服务写/调试页读，断连透出）`CalculatorPort` `CalendarPort` `CalendarSnapshotPort` `GeoLbsPort` `GeoPort` `GeoLastLocationPort` `WeatherPort` `OfflineMapPort`——UI（:app）只消费类型化投影，端口签名冻结（R2/R5 红线载体）。
 
 ## 5. 版本源（仓库根 `version.properties`）
 
@@ -43,4 +43,4 @@ W 档写命令 5 个（`CALENDAR_WRITE_ACTIONS`，action 名 = `CommandGateway.a
 
 ## 6. 机械对账断言
 
-落点 `core/src/test/kotlin/com/goodhub/goodtools/core/ContractFreezeTest.kt`，五节 1:1：①33 action 名单 ②W 档 5 命令 = CALENDAR_WRITE_ACTIONS ③错误码两族全集 ④ports/ 目录 7 文件 ⑤version.properties 两键存在。
+落点 `core/src/test/kotlin/com/goodhub/goodtools/core/ContractFreezeTest.kt`，五节 1:1：①47 action 名单 ②W 档 5 命令 = CALENDAR_WRITE_ACTIONS ③错误码两族全集 ④ports/ 目录 9 文件 ⑤version.properties 两键存在。

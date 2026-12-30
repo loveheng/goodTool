@@ -23,8 +23,10 @@ GRADLE="$ROOT/app/build.gradle.kts"
 # S2-3 基线（2026-11-11，Kotlin 2.4.0 + StrongSkipping + stability conf，含 L3 原语层）：
 #   skippableComposables=217 / knownUnstableArguments=14 / restartableComposables=335。
 # 只减不增口径：skippable 不得低于基线，unstable 不得高于基线；UI 增长时按实测上调基线并留痕。
-MIN_SKIPPABLE=217
-MAX_UNSTABLE=14
+# 复核（2026-12-31 用户拍板）：走查期 UI 增长按实测上调——skippable=278 / unstable=20 / restartable=426；
+#   unstable 增量来自新增 Port/ViewModel 装配注入对象（口径见 docs/project/compose-stability.md，禁止声明 stable）。
+MIN_SKIPPABLE=278
+MAX_UNSTABLE=20
 MSG=""
 
 usage() {

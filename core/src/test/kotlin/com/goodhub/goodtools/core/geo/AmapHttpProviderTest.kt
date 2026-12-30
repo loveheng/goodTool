@@ -118,7 +118,6 @@ class AmapHttpProviderTest {
     fun `默认装配指向高德 HTTPS 生产口径不被测试注入污染`() {
         assertEquals("restapi.amap.com", AMAP_REST_HOST)
         val p = AmapHttpProvider({ null })
-        assertTrue(p is GeoHttpProvider)
         // 生产构造不持端口/协议字段（注入口均私有）；keyReader null → 懒读 fail-closed
         // 且不发任何网络请求。
         val e = assertThrows0<GeoHttpException> { p.get("/v3/geocode/geo", emptyMap()) }

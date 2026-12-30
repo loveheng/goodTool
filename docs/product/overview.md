@@ -1,9 +1,11 @@
 ---
 status: active
-updated: 2026-10-24
+updated: 2026-12-30
 ---
 
 # goodTools · 产品概述
+
+> **现状落点（阶段 3 切换后）**：工程已切 Kotlin 原生（`:core` 纯 JVM 内核 + `:app` Compose UI）；正文 Dart/Flutter 实现表述（`lib/**` 路径、`dart:io`、`package:timezone`、flutter_map 等）一律读作**历史设计基线**，能力契约面（action 名/错误码/坐标语义/出参形状）仍经 `ContractFreezeTest` 契约冻结对账有效。现状代码落点唯一事实源 = `docs/project/index.md`；工程规范 = `docs/project/coding-standards.md`。
 
 ## 定位
 
@@ -23,19 +25,18 @@ goodTools 是面向**外部 MCP 客户端（Agent）**的**「生活时空基座
 | 计算器（life_math） | 表达式求值、比例/单位换算等数值计算 | 一个求值工具，返回结果 + 中间态 |
 | 日历（calendar） | 读取系统日历日程，供查询/排程 | 按日/区间查询事件，敏感字段可按策略过滤 |
 | 地理信息（geo，含指南针） | 当前经纬度、GCJ-02 火星坐标、行政区名、两点测距、指南针方位 | 坐标读取、测距、方位查询 |
-| 天气（weather） | 实时天气 + 1~7 天结构化预报 + 气象灾害预警 | 经可注入的 `WeatherProvider` 端口取数（真实源 `QWeatherProvider` 落 `lib/service/weather.dart`） |
+| 天气（weather） | 实时天气 + 1~7 天结构化预报 + 气象灾害预警 | 经可注入的 `WeatherProvider` 端口取数（真实源 `QWeatherProvider`，落点见 index.md） |
 
-四大能力经统一的 `McpToolFace` 端口注册（见 `lib/mcp/tool_face.dart`），新能力照此模板扩展，内核不感知具体业务。
+四大能力经统一的 `McpToolFace` 端口注册（`core` 侧 `ToolFaceAssembly.kt` 单点收口），新能力照此模板扩展，内核不感知具体业务。
 
 ## 系统形态
 
 ```mermaid
 flowchart TD
-    A[外部 MCP 客户端 / Agent] -->|生产通道: Binder IPC| B(McpBinderService 原生侧)
+    A[外部 MCP 客户端 / Agent] -->|生产通道: Binder IPC| B(McpBinderService SDK 服务)
     A -->|调试通道: HTTP 回环 127.0.0.1:8765| C[HttpTransport]
-    B -->|MethodChannel goodtools/mcp_binder| D[mcpBinderMain 无头 isolate]
-    C -->|handleJsonRpc| E[McpServer 纯 Dart 内核]
-    D -->|handleJsonRpc| E
+    B -->|handleJsonRpc 直连| E[McpServer 纯 JVM 内核 :core]
+    C -->|handleJsonRpc| E
     E -->|schemas/call| F[McpToolFace 端口]
     F --> G[四大能力: 计算/日历/地理/天气]
     E -. pushSuggestion .-> H[App UI 弹提示]
@@ -44,9 +45,9 @@ flowchart TD
 ```
 
 - **常驻壳**：Android 前台服务保活，Doze 下持 CPU 锁 + Wi-Fi 锁，保证 Agent 随调随应。
-- **无头内核**：`McpServer` / `McpToolFace` / `SettingsKv` 均为纯 Dart，不依赖 Flutter UI 与 `dart:io`（传输层才沾 `dart:io`）。这意味着**删掉整个 UI，MCP 命令面仍完整可跑**——这是架构红线（arch-guard R4）的底座。
+- **无头内核**：`McpServer` / `McpToolFace` / `SettingsKv` 均为纯 JVM（`:core` 禁 android，R4），不依赖 UI 与平台 I/O（传输层才沾平台 I/O）。这意味着**删掉整个 UI，MCP 命令面仍完整可跑**——这是架构红线（R4）的底座。
 - **双通道**：
-  - 生产通道 = **Binder IPC**：goodhub 宿主经 `bindService(BIND_AUTO_CREATE)` 拉起原生 `McpBinderService`，后者创建独立 headless `FlutterEngine` 执行 `mcpBinderMain`。同签名权限、零端口、零 `X-Api-Key`（`tokenProvider` 恒 `null`）。Binder isolate 与 `MainActivity` 主 isolate 互相独立，不依赖 App 是否在前台。
+  - 生产通道 = **Binder IPC**：goodhub 宿主经 `bindService(BIND_AUTO_CREATE)` 拉起 `McpBinderService`（SDK `GoodHubPluginService`），直连 `:core` `McpServer.handleJsonRpc`——tools/call 走 F1 异步分流（立回 `_async` 占位帧 + `onEvent` 终帧），其余 per-call 5s B1 超时兜底。同签名权限、零端口、零 `X-Api-Key`（`tokenProvider` 恒 `null`）。随宿主调起，不依赖 App 是否在前台。
   - 调试通道 = **HTTP 回环**：`127.0.0.1:8765` 仅绑本机，带 `X-Api-Key` 鉴权与 origin/DNS-rebinding 防护，桌面经 `adb forward` 接入；不广播 mDNS、不暴露局域网。
 
 ## 信任模型
@@ -60,10 +61,10 @@ flowchart TD
 
 ## 实现基线（现状）
 
-- MCP 内核纯 Dart，可脱离 Flutter 在 `test/smoke_test.dart` 全链路验证。
-- 工具面经 `lib/tool_face_assembly.dart` 装配收口（HTTP 调试通道与 Binder 生产通道共用同一份），已上线 **4 域 33 action 且全部真实可用**：`math_utility`(4) / `geo`(9) / `weather`(5) / `system_pim`(15，含 5 个用户委托写，经 `CommandGateway` 唯一写入口)。日历域已接 ICS 订阅源 + 系统日历源（Android 平台通道，READ_CALENDAR 缺权 fail-closed），农历与时区引擎已内置。
+- MCP 内核纯 JVM（`:core`），无 UI 可全链路单测（`core/src/test`，含契约冻结机械对账 `ContractFreezeTest`）。
+- 工具面经 `ToolFaceAssembly.kt` 装配收口（HTTP 调试通道与 Binder 生产通道共用同一份）；现役 action 全集唯一事实源 = `docs/project/contract-freeze.md`（`ContractFreezeTest` 机械对账）。日历域已接 ICS 订阅源 + 系统日历源（Android 平台通道，READ_CALENDAR 缺权 fail-closed），农历与时区引擎已内置。
 - 未配置后端 Key 时能力**不静默降级**：高德动作回 `ERR_AMAP_KEY_MISSING`、和风动作回 `ERR_WEATHER_KEY_MISSING`、日历源缺位回 `ERR_CALENDAR_SOURCE_UNAVAILABLE`，均带 `suggestion` 指引（standards §1.2 fail-closed）。
-- UI 层已构建（`lib/ui`，M3 工业控制台四域子页面 + 用户侧写入口）；arch-guard R1–R7 全量生效（机械校验 `toolbox run arch-guard`）。
+- UI 层 = Compose（`app/src/main/kotlin`，三 Tab 壳 + 四域子页 + 用户侧写入口）；架构红线 R1–R5/R7 全量生效（规范 = `docs/project/coding-standards.md` §1）。
 
 ## 相关文档
 

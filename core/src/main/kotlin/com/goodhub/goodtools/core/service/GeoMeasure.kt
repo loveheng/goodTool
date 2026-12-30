@@ -61,7 +61,7 @@ class KvGeoMeasureStore(
             throw IllegalArgumentException("geo_measures 解码失败", e)
         }
         return arr.map { m ->
-            m.copy(id = m.id, distanceText = m.distanceText, createdAt = m.createdAt, points = m.points ?: emptyList())
+            m.copy(id = m.id, distanceText = m.distanceText, createdAt = m.createdAt, points = m.points)
         }
     }
 

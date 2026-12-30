@@ -11,12 +11,15 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
+import android.location.LocationManager
 import android.util.Log
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.Tasks
 import com.goodhub.goodtools.core.mcp.CompassReading
+import com.goodhub.goodtools.core.mcp.LocationFailure
+import com.goodhub.goodtools.core.mcp.LocationFailureReason
 import com.goodhub.goodtools.core.mcp.LocationReading
 import com.goodhub.goodtools.core.mcp.LocationSensorProvider
 import java.util.concurrent.TimeUnit
@@ -33,9 +36,39 @@ class AndroidLocationSensor(context: Context) : LocationSensorProvider {
     private var compassWired = false
     private var cachedCompass: CompassReading? = null
 
+    // 失败分级记录（ui-rewrite #9）：current() 每个 null 出口前写入，成功清空；@Volatile 防跨线程。
+    @Volatile
+    private var lastFailureSelf: LocationFailure? = null
+
+    private fun recordFailure(reason: LocationFailureReason, detail: String?) {
+        lastFailureSelf = LocationFailure(reason, detail)
+    }
+
+    /** 系统定位开关判定：GPS 与网络提供方均未启用即开关关闭（经典 LocationManager 口径）。 */
+    private fun isLocationSwitchOff(): Boolean {
+        val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        val gps = try {
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        } catch (e: Exception) {
+            false
+        }
+        val net = try {
+            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        } catch (e: Exception) {
+            false
+        }
+        return !gps && !net
+    }
+
     override fun current(): LocationReading? {
         if (!hasLocationPermission()) {
             Log.w(TAG, "[LOC] 定位权限未授予，fail-closed 返回 null")
+            recordFailure(LocationFailureReason.NO_PERMISSION, null)
+            return null
+        }
+        if (isLocationSwitchOff()) {
+            Log.w(TAG, "[LOC] 系统定位开关关闭，fail-closed 返回 null")
+            recordFailure(LocationFailureReason.SWITCH_OFF, "GPS 与网络定位提供方均未启用")
             return null
         }
         val fresh = try {
@@ -55,13 +88,20 @@ class AndroidLocationSensor(context: Context) : LocationSensorProvider {
             Log.w(TAG, "[LOC] 上次已知位置读取失败：${e.message}")
             null
         }
-        if (candidate == null) return null
-        if (System.currentTimeMillis() - candidate.time > MAX_LOCATION_AGE_MS) {
-            Log.w(TAG, "[LOC] 位置读数过旧，不采信")
+        if (candidate == null) {
+            recordFailure(LocationFailureReason.NO_FIX, "高精度与上次已知位置均无读数")
             return null
         }
+        if (System.currentTimeMillis() - candidate.time > MAX_LOCATION_AGE_MS) {
+            Log.w(TAG, "[LOC] 位置读数过旧，不采信")
+            recordFailure(LocationFailureReason.NO_FIX, "读数过旧（>5 分钟）")
+            return null
+        }
+        lastFailureSelf = null
         return candidate.toReading()
     }
+
+    override fun lastFailure(): LocationFailure? = lastFailureSelf
 
     override fun compass(): CompassReading? {
         // UNCERTAIN: [2026-11-10] 旋转矢量接线实现未经真机复验（设备离场），方位角/精度档映射待走查后删标。

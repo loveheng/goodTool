@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 
 # goodTools · 功能 → 代码落点索引
@@ -19,7 +19,7 @@ updated: 2026-12-25
 | 日历内核 | 日期/农历/时区/节假日/标记推演 + ICS 解析 + PII | `core/src/main/kotlin/com/goodhub/goodtools/core/calendar/*.kt`、`core/src/main/kotlin/com/goodhub/goodtools/core/ics/{IcsParser,PiiMask}.kt` | `DateMath`（禁 LocalDateTime.now() 于纯计算层）/`LunarMath`（cn.6tail:lunar 引擎）/`CnHolidayProvider`（内置 2026 表，OTA 种子）/`IcsHolidayProvider`（ICS 驱动）/`CompositeHolidayProvider`（单点组合：ICS 优先内置表回落）/`MarkerMath`（42 格月网格 + badge）；ICS 时间解析禁 UTC 语义（名义 UTC = 墙钟） |
 | 计算器内核 | 表达式（Sanitizer/Lexer/Parser/Evaluator）+ 单位换算 + Decimal | `core/src/main/kotlin/com/goodhub/goodtools/core/math/*.kt`、`core/src/main/kotlin/com/goodhub/goodtools/core/tools/UnitTool 件`（unit/convert 相关） | Decimal 主链路（`0.1+0.2=0.3` 精确）+ `EVAL_STEP_LIMIT` DoS 红线；11 量纲 × 4 transform；契约见 `product/calculator.md` 附录 A |
 | geo 内核 | 坐标纠偏 / RDP 抽稀 / 静态图 URL / 高德签名 / REST 端口 | `core/src/main/kotlin/com/goodhub/goodtools/core/geo/*.kt`、`core/src/main/kotlin/com/goodhub/goodtools/core/mcp/GeoProvider.kt` | WGS-84→GCJ-02 归一收口 `CoordConvert.normalize`；未注入源 fail-closed `ERR_AMAP_KEY_MISSING` |
-| UI 适配层 | 类型化视图模型 + 内核调用收口（零 Android，可 headless 单测） | `core/src/main/kotlin/com/goodhub/goodtools/core/ports/*.kt` | `CalculatorPort`/`CalendarPort`/`CalendarSnapshotPort`（含 `density` 区间逐日密度）/`WeatherPort`/`WeatherCityPort`/`SettingsPort`/`GeoMapPort`/`GeoLbsPort`/`GeoFavoritePort`；UI 禁消费 MCP 文本信封（R2） |
+| UI 适配层 | 类型化视图模型 + 内核调用收口（零 Android，可 headless 单测） | `core/src/main/kotlin/com/goodhub/goodtools/core/ports/*.kt` | `CalculatorPort`/`CalendarPort`/`CalendarSnapshotPort`（含 `density` 区间逐日密度）/`WeatherPort`/`WeatherCityPort`/`SettingsPort`/`GeoMapPort`/`GeoLbsPort`/`GeoFavoritePort`/`BinderStatusPort`（Binder 通道连接状态）；UI 禁消费 MCP 文本信封（R2） |
 | 运行时/装配 | 单点装配、前台保活、Binder 生产通道、HTTP 调试通道 | `app/src/main/kotlin/com/goodhub/goodtools/{GoodToolsRuntime,McpForegroundService,McpBinderService,MainActivity}.kt` | `GoodToolsRuntime` 单点装配全部端口（HTTP 与 Binder 共用 `buildDefaultToolFace`）；Binder 直连 `:core`（`McpServer.handleJsonRpc`），零鉴权随调随起 |
 | UI 层 | 三 Tab 壳 + 四域子页 + 设置/状态/能力页 + 共用组件/主题 | `app/src/main/kotlin/com/goodhub/goodtools/{AppShell,AppTheme,AppComponents,StatusScreen,CapabilitiesScreen,SettingsScreen,SettingsCards,CalculatorScreen,CalendarScreen,CalendarCards,WeatherScreen,WeatherCards,GeoScreen,GeoCards,GeoMarkerPort}.kt` | token 唯一出处 = `AppTheme.kt`（`AppPalette`/`AppType`/`AppDimens`，零魔法值）；计算器 = 区块草稿台（IME Guard / 粘贴裂变 `CalcFission`，>30 行确认 + 单次撤销）；日历 = 三档同构无限滚动（`CalIndexMath`：月/年/年份块，甩出放大 + 点按缩进）+ 密度点；地图 = 标记面板（`GeoMarkerPort` 读 store 写 dispatchUser）+ 点选标记删除手势（画布 marker 点选 → 确认弹框删除，自由标注⑥）+ 徒手画线（`GeoSketchPort` 用户侧 Actor 写 + 画布指迹采集，落库前 RDP 抽稀下沉 `core/geo`，自由标注③）+ 图层面板 P1（`MapLayersState` 收敛标记/测距/画线/照片四层整层显隐，浮钮 Layers → `MapLayersDialog` 弹窗为图层开关唯一入口；测距 tab 承载 `GeoOfflineMapCard` 离线地图管理（省→市两级分组，adcode 前 2 位匹配省归属，省级包/城市包可下载，2s 轮询进度）；地图点线即删，2026-12-25；高德三件套 11.3.300 合并 AAR（mavenLocal 离线件，arm64 so 16KB 页对齐已适配，search 并入合并包））+ 类别色相 marker（行程面板已随行程功能退役删除，2026-12-24）；视觉规范 SSOT = `project/ui-design.md` |
 | 设计系统 L3 原语 | 跨页最小可复用件（只吃令牌、不持业务状态） | `app/src/main/kotlin/com/goodhub/goodtools/ui/`、`ui/primitives/AppPrimitives.kt` | `SheetHandle` / `PanelSurface` / `RoundIconButton`；三层纪律 = 令牌 `AppTheme` → 主题 `GoodToolsTheme` → 原语 → 页面，见 `coding-standards.md` §10.3 |

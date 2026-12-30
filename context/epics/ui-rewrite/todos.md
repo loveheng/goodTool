@@ -5,5 +5,4 @@ epic: ui-rewrite
 ---
 
 # ui-rewrite · 域内待办
-- [ ] [2026-12-30] (修复) (层:L4) (重:轻) binder 断连透出（剩余半条）：fg_unavailable 已随 2026-12-30 实现透出 lastError（调试页状态行可见）；binder 断连无现成状态源（McpBinderService 仅 onDestroy，无 onBind/onUnbind 状态广播），需新增 Binder 状态端口后依附调试页动工 (src: ai) (src: ai)
-- [ ] [2026-12-30] (风险) (层:L2) (重:中) S2-1 UNCERTAIN 模拟器已验 3/6（2026-12-30：LbsPort 搜索 Beijing 命中 5 POI、LocationSensor geo fix 注入后已定位、SettingsKv 冷启持久化；桥锚点密度可数 geo 12/settings 11 节点）——剩余真机项：AmapMapCanvas 渲染/相机/手势手感、AndroidLocationSensor.compass 方位角、AndroidSettingsKv IO 失败路径 (src: ai) (src: ai)
+- [ ] [2026-12-30] (风险) (层:L2) (重:中) S2-1 UNCERTAIN 全清（2026-12-30 模拟器+真机双平台复验收官）：① LbsPort 搜索命中 5 POI ✓ ② 真机 GPS 定位蓝点+相机自飞 ✓（授权走系统设置引导路径）③ SettingsKv 迁移/读写真机实证 ✓ ④ 地图渲染真机全渲染+建标/平移/缩放/删除手势闭环 ✓（模拟器黑瓦片系模拟器特有）⑤ 桥锚点密度可数 ✓——残余两条新发现另立条目（KV 损坏启动崩溃 / 罗盘死状态） (src: ai)

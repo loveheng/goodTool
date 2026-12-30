@@ -96,6 +96,8 @@ class UpdateService(
         destDir.mkdirs()
         val dest = File(destDir, "update.apk.part")
         val timeout = timeoutMs.toInt().coerceAtLeast(1)
+        // DEPRECATION 豁免：URL(String) 保持零行为变更（R2 自更新下载高危面，勿顺手迁移解析口径）。
+        @Suppress("DEPRECATION")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = false

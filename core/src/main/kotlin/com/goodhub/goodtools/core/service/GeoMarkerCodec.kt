@@ -137,32 +137,32 @@ fun importMarkersJson(content: String): ImportParseResult {
     val skipped = mutableListOf<ImportSkipped>()
     // 分组 id → 名映射：导出侧条目带 groupId，导入按 groups 数组还原组名（跨设备组 id 无意义）。
     val groupNames = payload.groups
-        ?.mapNotNull { g -> g?.id?.let { id -> id to (g.name ?: "") } }
+        ?.mapNotNull { g -> g.id?.let { id -> id to (g.name ?: "") } }
         ?.toMap()
         ?.filterValues { it.isNotBlank() }
         ?: emptyMap()
     for ((idx, m) in markers.withIndex()) {
-        val name = m?.name?.trim().orEmpty()
-        val lat = m?.lat
-        val lng = m?.lng
+        val name = m.name?.trim().orEmpty()
+        val lat = m.lat
+        val lng = m.lng
         when {
             name.isEmpty() -> skipped.add(ImportSkipped(idx, name, "缺少名称"))
             lat == null || lng == null -> skipped.add(ImportSkipped(idx, name, "缺少经纬度"))
             lat < -90 || lat > 90 || lng < -180 || lng > 180 ->
                 skipped.add(ImportSkipped(idx, name, "坐标越界（lat=$lat, lng=$lng）"))
             else -> {
-                val groupName = m?.groupName?.trim()?.ifEmpty { null }
-                    ?: m?.groupId?.let { id -> groupNames[id] }?.ifEmpty { null }
+                val groupName = m.groupName?.trim()?.ifEmpty { null }
+                    ?: m.groupId?.let { id -> groupNames[id] }?.ifEmpty { null }
                 out.add(
                     ImportedMarker(
                         name = name,
                         lat = lat,
                         lng = lng,
-                        category = MarkerCategory.parse(m?.category ?: "OTHER") ?: MarkerCategory.OTHER,
-                        note = m?.note,
+                        category = MarkerCategory.parse(m.category ?: "OTHER") ?: MarkerCategory.OTHER,
+                        note = m.note,
                         groupName = groupName,
-                        visited = m?.visited ?: false,
-                        rating = m?.rating?.takeIf { r -> r in 1..5 },
+                        visited = m.visited ?: false,
+                        rating = m.rating?.takeIf { r -> r in 1..5 },
                     ),
                 )
             }

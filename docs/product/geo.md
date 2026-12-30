@@ -1,9 +1,11 @@
 ---
 status: active
-updated: 2026-10-24
+updated: 2026-12-30
 ---
 
 # goodTools · 轻量地理与地图能力（高德 Web 服务 + 传感器）
+
+> **现状落点（阶段 3 切换后）**：工程已切 Kotlin 原生（`:core` 纯 JVM 内核 + `:app` Compose UI）；正文 Dart/Flutter 实现表述（`lib/**` 路径、`dart:io`、`package:timezone`、flutter_map 等）一律读作**历史设计基线**，能力契约面（action 名/错误码/坐标语义/出参形状）仍经 `ContractFreezeTest` 契约冻结对账有效。现状代码落点唯一事实源 = `docs/project/index.md`；工程规范 = `docs/project/coding-standards.md`。
 
 ## 范围
 
@@ -11,7 +13,7 @@ updated: 2026-10-24
 
 - 基于设备定位传感器、高德 Web 服务 REST API 与纯算法坐标转换，向 MCP 客户端及移动端 UI 提供定位、选点、正/逆地理编码、多模态路径规划、静态地图快照与指南针能力；
 - 遵循产品架构红线（arch-guard R4 无头约束）：所有高德 HTTP 调用经抽象端口注入，内核不依赖 Flutter UI。
-- **地图渲染（2026-10-22 SSOT 再修正）**：交互式地图画布改用**纯 Dart 渲染引擎 `flutter_map`**（XYZ 瓦片源指向高德 `appmaptile` 标准矢量瓦片，GCJ-02 坐标系）+ 功能面板——零原生依赖、零 Key、零 Gradle 风险（AGP 9/Flutter 3.47 工具链免疫）；高德官方插件 `amap_flutter_map`（Native 3D SDK）已整体退役（decisions.md 2026-10-22 结构性替换）。静态切片方案（下）保留为 MCP 出图通道与瓦片不可用时的降级预览存档。
+- **地图渲染（2026-12-30 勘误）**：现役 = **高德原生 SDK 画布**（`AmapMapCanvas`，完整版 3D SDK 合并 AAR，`MAP_TYPE_NORMAL` 亮瓦片；构造前强制隐私合规 `updatePrivacyShow/Agree`）。Flutter 时代的 `flutter_map` 纯 Dart 画布（2026-10-22 SSOT）与 `amap_flutter_map` 插件均已随 Flutter 环境退役（阶段 3 切换）。静态切片方案（下）保留为 MCP 出图通道与降级预览存档。
 
 ## 坐标系规范与转换
 

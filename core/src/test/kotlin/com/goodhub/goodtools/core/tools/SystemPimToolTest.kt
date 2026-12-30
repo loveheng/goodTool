@@ -113,6 +113,7 @@ class SystemPimToolTest {
     fun `恰好 15 个 action，名称与 product calendar md 第一列一致`() {
         @Suppress("UNCHECKED_CAST")
         val props = (tool().toSchema()["inputSchema"] as Map<String, Any?>)["properties"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
         val enums = ((props["action"] as Map<String, Any?>)["enum"] as List<String>).sorted()
         assertEquals(
             listOf(

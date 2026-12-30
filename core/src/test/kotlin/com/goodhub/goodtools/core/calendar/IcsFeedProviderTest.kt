@@ -110,7 +110,7 @@ class IcsFeedProviderTest {
         val j = provider().query("2026-10-01", "2026-10-31")
         val e = j.events.first { it.title == "团建" }
         assertTrue(e.location!!.contains("[已隐藏]"))
-        assertTrue(!e.location!!.contains("1381234"))
+        assertTrue(!e.location.contains("1381234"))
         assertTrue(e.description!!.contains("[已隐藏]"))
     }
 

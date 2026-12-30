@@ -18,9 +18,9 @@ class ContractFreezeTest {
 
     private fun face() = buildDefaultToolFace(kv = kv)
 
+    @Suppress("UNCHECKED_CAST")
     private fun actionsOf(toolName: String): List<String> {
         val schema = face().schemas().first { it["name"] == toolName }
-        @Suppress("UNCHECKED_CAST")
         val props = (schema["inputSchema"] as Map<String, Any?>)["properties"] as Map<String, Any?>
         return (props["action"] as Map<String, Any?>)["enum"] as List<String>
     }
@@ -113,12 +113,13 @@ class ContractFreezeTest {
         assertEquals(listOf("math_utility", "geo", "weather", "system_pim"), names)
     }
 
-    // ---------------- §4 端口面 8 Port ----------------
+    // ---------------- §4 端口面 9 Port ----------------
 
     @Test
-    fun `冻结④ports 目录恰为 8 个冻结 Port 文件`() {
+    fun `冻结④ports 目录恰为 9 个冻结 Port 文件`() {
         assertEquals(
             setOf(
+                "BinderStatusPort.kt",
                 "CalculatorPort.kt", "CalendarPort.kt", "CalendarSnapshotPort.kt",
                 "GeoLbsPort.kt", "GeoPort.kt", "GeoLastLocationPort.kt", "WeatherPort.kt",
                 "OfflineMapPort.kt",

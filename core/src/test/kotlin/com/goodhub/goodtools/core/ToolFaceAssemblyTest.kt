@@ -27,7 +27,12 @@ import org.junit.jupiter.api.Test
 private fun textOf(result: Map<String, Any?>): String =
     (result["content"] as List<Map<String, Any?>>).first()["text"] as String
 
+@Suppress("UNCHECKED_CAST")
 private fun jsonOf(result: Map<String, Any?>): Map<String, Any?> = parseToPlain(textOf(result)) as Map<String, Any?>
+
+@Suppress("UNCHECKED_CAST")
+private fun errorOf(result: Map<String, Any?>): Map<String, Any?> =
+    jsonOf(result)["error"] as Map<String, Any?>
 
 /** 定位桩：固定返回 WGS-84 读数。 */
 private class SensorStub : LocationSensorProvider {
@@ -76,9 +81,9 @@ class ToolFaceAssemblyTest {
     private fun face(): McpToolFace = buildDefaultToolFace(kv = kv)
 
     /** 某工具的 action 枚举列表。 */
+    @Suppress("UNCHECKED_CAST")
     private fun actionsOf(toolName: String): List<String> {
         val schema = face().schemas().first { it["name"] == toolName }
-        @Suppress("UNCHECKED_CAST")
         val props = (schema["inputSchema"] as Map<String, Any?>)["properties"] as Map<String, Any?>
         return (props["action"] as Map<String, Any?>)["enum"] as List<String>
     }
@@ -268,7 +273,7 @@ class ToolFaceAssemblyTest {
             linkedMapOf("action" to "weather_forecast", "params" to linkedMapOf("city" to "北京")),
         )
         assertTrue(r["isError"] == true)
-        val code = (jsonOf(r)["error"] as Map<String, Any?>)["code"] as String
+        val code = errorOf(r)["code"] as String
         assertTrue(code.startsWith("weather.weather_forecast:"))
         assertTrue(code.contains("ERR_WEATHER_KEY_MISSING"))
     }
@@ -320,7 +325,7 @@ class ToolFaceAssemblyTest {
             linkedMapOf("action" to "calendar_marker_delete", "params" to linkedMapOf("markerId" to "mk_none")),
         )
         assertTrue(r["isError"] == true)
-        val code = (jsonOf(r)["error"] as Map<String, Any?>)["code"] as String
+        val code = errorOf(r)["code"] as String
         assertTrue(code.contains("ERR_MARKER_NOT_FOUND"))
     }
 

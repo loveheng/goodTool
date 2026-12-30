@@ -28,6 +28,8 @@ import com.goodhub.goodtools.core.mcp.SecretAwareKv
 import com.goodhub.goodtools.core.mcp.SettingsKeys
 import com.goodhub.goodtools.core.mcp.SettingsKv
 import com.goodhub.goodtools.core.mcp.WeatherProvider
+import com.goodhub.goodtools.core.ports.BinderStatusPort
+import com.goodhub.goodtools.core.ports.InMemoryBinderStatusPort
 import com.goodhub.goodtools.core.ports.CalculatorPort
 import com.goodhub.goodtools.core.ports.CalendarPort
 import com.goodhub.goodtools.core.ports.CalendarSnapshotPort
@@ -227,6 +229,9 @@ class GoodToolsRuntime(private val context: Context) {
     val binderServer: McpServer by lazy {
         McpServer(toolFace = toolFace, tokenProvider = { null })
     }
+
+    /** Binder 通道连接状态单点：McpBinderService 写（onBind/onUnbind/onDestroy），调试页读。 */
+    val binderStatus: BinderStatusPort by lazy { InMemoryBinderStatusPort() }
 
     init {
         // 用户侧命令族统一登记到同一 gateway：设置 / 收藏 / 天气城市 / 上次定位点。

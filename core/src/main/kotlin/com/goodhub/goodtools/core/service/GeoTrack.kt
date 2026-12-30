@@ -190,9 +190,9 @@ class KvGeoTrackStore(
         }
         return arr.map { t ->
             t.copy(
-                title = t.title ?: "",
-                points = t.points ?: emptyList(),
-                status = t.status ?: TrackStatus.UNCLOSED,
+                title = t.title,
+                points = t.points,
+                status = t.status,
             )
         }
     }
