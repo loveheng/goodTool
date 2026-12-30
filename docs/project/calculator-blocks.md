@@ -1,11 +1,11 @@
 ---
 status: active
-updated: 2026-10-21
+updated: 2026-12-30
 ---
 
 # 计算器 · 区块草稿台（Soulver 行模型的区块化演进）
 
-> **Phase 1 已落地**（2026-10-21）：`BlockCanvas` 底座 = `lib/ui/components/block_canvas.dart`，页面装配 = `lib/ui/calculator_page.dart`，落点已回填 [index.md](index.md)。交互与美学口径以本文为准，视觉 token 细则不在此复制（指针 [ui-design.md](ui-design.md)）。
+> **原生态已落地**（Kotlin，2026-11-14 草稿台经典化裁决；2026-12-30 走查收口重锚）：区块底座 = `app/src/main/kotlin/com/goodhub/goodtools/CalculatorScreen.kt`（`CalcBlockEditor` 工作页 + 列表账本行），状态与求值调度 = `CalculatorViewModel.kt`（`evaluateAll` ans 级联 / 粘贴裂变事务 / 两段式退格），端口 = `core/.../ports/CalculatorPort.kt`（`evalLine`），落点已回填 [index.md](index.md)。交互与美学口径以本文为准，视觉 token 细则不在此复制（指针 [ui-design.md](ui-design.md)）。
 
 ## 1. 定位与判定
 
@@ -52,6 +52,7 @@ updated: 2026-10-21
 - 选型：单区块内 `Row` + 结果 `IntrinsicWidth`（或 `CustomMultiChildLayout`）两段式布局：`[公式输入 (Flexible)] ···· ≥12dp 留白 ···· [结果]`。
 - **沉降切换（含尺寸迟滞）**：公式测量宽（`TextPainter`）+ 结果宽 > 区块可用宽时，自动从同行模式切为纵向两行模式——公式占第一行全宽，第二行右对齐渲染结果（带 `= ` 前缀弱化箭头感）。阈值**迟滞**防边界抖动：进入两行 ≥95% 可用宽、退回单行 ≤75%——编辑在阈值附近增删字符时不产生整列表纵向跳动（Layout Shift），光标不跟随跳跃。**兜底截断**：两行模式下公式或结果仍超宽（超长公式折行 / 大位宽高精度值 / 长错误码）时，结果槽锁 `maxLines: 1` + `TextOverflow.ellipsis`，排版不撑爆；复制一律取**底层完整未截断原始值**（排版可截，数据无损）。
 - **结果区手势（与输入区物理解耦）**：结果段是独立的 `GestureDetector`，**阻断事件穿透**——绝不让点结果聚焦输入框拉起软键盘（计算器用户点结果 90% 意图是取数，穿透会把光标扔进公式末尾，体验反直觉）。**单击** = 复制无损 `numeric` + 轻量气泡反馈；**长按** = 操作菜单（复制格式化串 / 在下一行插入该值）。
+- **拆除留痕（2026-11-14 草稿台经典化裁决，Kotlin 重写）**：上条「同行 + 两行沉降迟滞」机器整体拆除——现行形态为**账本行（公式 + 行尾结果 + Leader Dots 点线）+ 全屏块工作页（结果贴底 resultHero）**双形态；实测理由：区块行内两行沉降在列表滚动中仍产生布局跳动，拆到工作页后编辑与结果各自有完整视口，迟滞机不再必要。Leader Dots 几何 token = `AppDimens.leaderDot/leaderGap`，数值轨 `tnum` = `AppType` 等宽四档。
 
 ## 3. 功能边界与补偿（双栏 → 区块的退化防护）
 
@@ -97,9 +98,9 @@ updated: 2026-10-21
 
 | 层 | 落点 | 说明 |
 |---|---|---|
-| 区块底座（组件） | `lib/ui/components/block_canvas.dart` | **区块能力为系统共用组件，计算器只是首个消费者**（2026-10-21 组件化裁定，见下 §5.2）：持有焦点链管线 / IME Guard / 粘贴裂变协议 / 弹性槽位引擎四件套，对领域类型零感知 |
-| 解析（不变） | `lib/ui_ports/calculator_port.dart` → `evalLine` | 纯 Dart 单行调度，headless 可测；调度器禁写进 Widget State |
-| 渲染（重写） | `lib/ui/calculator_page.dart` → `BlockCanvas` 装配 + `evalLine` 注入 | 页面只做领域装配：输入回调 → 调度器 → 结果槽渲染（`ans` DAG 归页面侧）；UI 只持临时视图态（R1/R2/R5 无写路径） |
+| 区块底座（组件） | `CalculatorScreen.kt` → `CalcBlockEditor` + 列表账本行 | 区块交互宿主实现（Kotlin）：焦点链 / IME Guard（`composition != null` 组合期隔离）/ 粘贴裂变协议；2026-11-14 草稿台经典化裁决后，「弹性槽位引擎」四件套之一已被有意拆除（见 §2.4 留痕），对领域类型零感知不变 |
+| 解析（不变） | `core/.../ports/CalculatorPort.kt` → `evalLine` | 纯 JVM 单行调度，headless 可测；调度器禁写进 Composable |
+| 渲染（重写） | `CalculatorViewModel.kt`（`lines/fieldValues/results` 单源 + `evaluateAll` ans 级联） | 页面只订阅只读 StateFlow：输入回调 → 调度器 → 结果槽渲染（`ans` 级联与 `UPSTREAM_ERROR` 标注归 VM 侧）；UI 只持临时视图态（R1/R2/R5 无写路径） |
 | 内核（不变） | `ExpressionEvaluator` / `UnitConverter` | 计算真相源零改动 |
 | 红线 | R1~R7 | 零平台依赖、零新第三方包，arch-guard 现行扫描直接覆盖；组件同轮登记 `index.md`（goodTools-index 纪律） |
 

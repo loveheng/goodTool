@@ -28,12 +28,31 @@ private val SEED_LINES = listOf("1200 * 85%", "10 km to mi", "ans + 50", "0.1 + 
 /** 逐行求值：上一成功行的 numeric 作为下一行的 ans。 */
 private fun evaluateAll(lines: List<String>, port: CalculatorPort): List<CalcView?> {
     var ans: String? = null
-    return lines.map { line ->
+    var upstreamFailure: Int? = null
+    return lines.mapIndexed { idx, line ->
         val view = port.evalLine(line, ans = ans)
-        if (view != null && view.ok && !view.numeric.isNullOrBlank()) {
-            ans = view.numeric
+        if (view == null) {
+            null
+        } else if (view.ok) {
+            if (!view.numeric.isNullOrBlank()) {
+                ans = view.numeric
+            }
+            upstreamFailure = null
+            view
+        } else {
+            // UPSTREAM_ERROR（calculator-blocks.md §2.1）：ans 链断且上游有失败行时，
+            // 升级为指向根因行的 UPSTREAM_ERROR——禁止下游爆红却看不出根因行。
+            val tagged = if (view.errorCode == "ANS_UNAVAILABLE" && upstreamFailure != null) {
+                view.copy(
+                    errorCode = "UPSTREAM_ERROR (Line $upstreamFailure)",
+                    message = "ans 引用失败：上游第 $upstreamFailure 行计算失败，修复后本行自动恢复",
+                )
+            } else {
+                view
+            }
+            upstreamFailure = idx + 1
+            tagged
         }
-        view
     }
 }
 

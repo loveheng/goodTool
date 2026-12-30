@@ -12,6 +12,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions as KbOptions
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -430,7 +432,8 @@ fun CalculatorScreen(
                                             style = AppType.blockInput.copy(color = AppPalette.onSurfaceVariant),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
+                                            // 有结果时让公式自然收窄，剩余宽度交 Leader Dots（§4）。
+                                            modifier = if (resultText != null) Modifier.weight(1f, fill = false) else Modifier.weight(1f),
                                         )
                                     }
                                     // 行尾结果主角（账本右缘轴）；出错行让位错误码（danger）。
@@ -443,13 +446,16 @@ fun CalculatorScreen(
                                             maxLines = 1,
                                             modifier = Modifier.padding(start = AppDimens.space8),
                                         )
-                                        resultText != null -> Text(
-                                            prettyNumber(resultText),
-                                            style = AppType.resultValue,
-                                            color = AppPalette.onSurface,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(start = AppDimens.space8),
-                                        )
+                                        resultText != null -> {
+                                            LeaderDots(modifier = Modifier.weight(1f))
+                                            Text(
+                                                prettyNumber(resultText),
+                                                style = AppType.resultValue,
+                                                color = AppPalette.onSurface,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(start = AppDimens.space8),
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -534,6 +540,21 @@ fun CalculatorScreen(
 
 /** 全屏工作页（块编辑器）：输入 + 快捷键条 + 结果行 + 上下块切换；
  *  顶部携带上一块 ans 上下文（ans 引用链的工作流底线）。列表页保持纯账本。 */
+/** Leader Dots（账本行公式↔结果之间的点线，calculator-blocks.md §4）：等距圆点填充剩余宽度。 */
+@Composable
+private fun LeaderDots(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val r = AppDimens.leaderDot.toPx() / 2
+        val gap = AppDimens.leaderGap.toPx()
+        val y = size.height / 2
+        var x = 0f
+        while (x + 2 * r <= size.width) {
+            drawCircle(color = AppPalette.textMuted, radius = r, center = Offset(x + r, y))
+            x += 2 * r + gap
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CalcBlockEditor(

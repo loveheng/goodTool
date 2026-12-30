@@ -48,6 +48,9 @@ object AppDimens {
     val space0 = 0.dp
     val space1 = 1.dp
     val space2 = 2.dp
+    /** Leader Dots 几何（账本行公式↔结果之间的点线，calculator-blocks.md §4）。 */
+    val leaderDot = 2.dp
+    val leaderGap = 6.dp
     val space4 = 4.dp
     val space6 = 6.dp
     val space8 = 8.dp
@@ -154,16 +157,16 @@ object AppType {
     val body = TextStyle(fontFamily = reading, fontSize = 15.sp, fontWeight = FontWeight.W400, lineHeight = 22.5.sp)
     val listItem = TextStyle(fontFamily = reading, fontSize = 14.sp, fontWeight = FontWeight.W400, lineHeight = 21.sp)
     val compact = TextStyle(fontFamily = reading, fontSize = 14.sp, fontWeight = FontWeight.W500, lineHeight = 17.5.sp)
-    val telemetry = TextStyle(fontFamily = mono, fontSize = 12.sp, fontWeight = FontWeight.W400, lineHeight = 16.2.sp)
+    val telemetry = TextStyle(fontFamily = mono, fontSize = 12.sp, fontWeight = FontWeight.W400, lineHeight = 16.2.sp, fontFeatureSettings = "tnum")
     /** 结果主角轨（草稿台 2026-11-14 经典化裁决）：等宽保数值语义，20sp 加粗升主角，仅计算结果使用。 */
-    val resultValue = TextStyle(fontFamily = mono, fontSize = 20.sp, fontWeight = FontWeight.W500, lineHeight = 25.sp)
+    val resultValue = TextStyle(fontFamily = mono, fontSize = 20.sp, fontWeight = FontWeight.W500, lineHeight = 25.sp, fontFeatureSettings = "tnum")
     /** 区块输入轨（草稿台大区块裁决 2026-11-14）：18sp 常规字重，块内表达式主角。 */
     val blockInput = TextStyle(fontFamily = reading, fontSize = 18.sp, fontWeight = FontWeight.W400, lineHeight = 26.sp)
     /** 工作页输入（安静纸面 spec §2）：22sp，全屏编辑器的表达式主角。 */
     val workInput = TextStyle(fontFamily = reading, fontSize = 22.sp, fontWeight = FontWeight.W400, lineHeight = 30.sp)
     /** 结果英雄轨（安静纸面 spec §2）：28sp 等宽，工作页结果行专用。 */
-    val resultHero = TextStyle(fontFamily = mono, fontSize = 28.sp, fontWeight = FontWeight.W500, lineHeight = 34.sp)
-    val telemetryDense = TextStyle(fontFamily = mono, fontSize = 11.sp, fontWeight = FontWeight.W400, lineHeight = 14.3.sp)
+    val resultHero = TextStyle(fontFamily = mono, fontSize = 28.sp, fontWeight = FontWeight.W500, lineHeight = 34.sp, fontFeatureSettings = "tnum")
+    val telemetryDense = TextStyle(fontFamily = mono, fontSize = 11.sp, fontWeight = FontWeight.W400, lineHeight = 14.3.sp, fontFeatureSettings = "tnum")
     val micro = TextStyle(fontFamily = mono, fontSize = 10.5.sp, fontWeight = FontWeight.W500, lineHeight = 13.1.sp)
     val dayNumber = TextStyle(fontFamily = reading, fontSize = 22.sp, fontWeight = FontWeight.W600, lineHeight = 27.5.sp)
     /** 年视图 42 格日期数字（唯一超密档位）。 */

@@ -25,6 +25,29 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun upstreamErrorTagsRootCauseLine() {
+        val v = vm()
+        // 种子第 2 行（10 km to mi）是成功行会恢复 ans 链——先把前两行都打失败，
+        // 再断言引用 ans 的行拿到指向根因行的 UPSTREAM_ERROR。
+        v.onValueChange(0, TextFieldValue("bad +"))
+        v.onValueChange(1, TextFieldValue("oops"))
+        val r = v.results.value
+        assertTrue(r[0]?.ok == false)
+        assertTrue(r[1]?.ok == false)
+        assertEquals("UPSTREAM_ERROR (Line 2)", r[2]?.errorCode) // ans + 50，根因 = 第 2 行
+        assertTrue(r[2]?.ok == false)
+    }
+
+    @Test
+    fun upstreamErrorClearsAfterSuccessfulLine() {
+        val v = vm()
+        v.onValueChange(0, TextFieldValue("bad +")) // 首行失败
+        v.onValueChange(1, TextFieldValue("7 * 7")) // 后续成功行恢复 ans 链
+        assertEquals("49", v.results.value[1]?.numeric)
+        assertEquals("99", v.results.value[2]?.numeric) // ans+50 用恢复后的 ans，不爆红
+    }
+
+    @Test
     fun editLineUpdatesLinesAndResults() {
         val v = vm()
         v.onValueChange(0, TextFieldValue("2 + 3"))
