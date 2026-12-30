@@ -4,6 +4,7 @@ format: v1
 epic: calendar
 total-merged: 1
 last-merge: 2026-10-20
+state: maintenance
 ---
 
 # calendar
@@ -50,4 +51,4 @@ last-merge: 2026-10-20
 - 踩坑（7 条，通用可复用）：`context/lessons.md` §calendar —— ICS 禁 `toUtc()`、失败信封须走 `structuredError`、跨度逐月推进、`BYMONTHDAY` 按 FREQ 分流、农历库约定读源码钉死、null-aware 对 false 仍出字段、合并层禁 `addAll` 不可变列表。
 
 ## 断点
-- [断点] 下一步：真机复验日历切月/切年滑动过渡手感；等待新子任务（候选：闹钟/提醒类真实世界动作、节假日表 OTA 热更）
+- [断点] 已完结：日历域全量交付：P1 端口层 + P2 农历/时区/节假日/ICS/系统日历双路全落地，随 Kotlin 迁移吸收为 AndroidSystemCalendarPort 等；切月/切年手势手感复验随模拟器走查日收敛，域内待办清零、无未收敛标记

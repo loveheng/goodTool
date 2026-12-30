@@ -4,6 +4,7 @@ format: v1
 epic: weather
 total-merged: 2
 last-merge: 2026-10-24
+state: maintenance
 ---
 
 # weather
@@ -53,4 +54,4 @@ last-merge: 2026-10-24
 - Ref: docs/product/weather.md ## 决策日志（手势化+手风琴条目）
 
 ## 断点
-- [断点] 下一步：天气域功能面收口（多城市+搜索+地图协同+逐城聚合全部落地，已随 5a27b55 提交）；下一步：真机侧载全量验收（天气页手势交互+地图选点加城市），或切其他任务
+- [断点] 已完结：天气域交付完成：S5 全链（端口结构化信封/工具 16 测/Provider 19 测/装配上线）随 Kotlin 迁移吸收，多城市+搜索+地图协同+逐城聚合已随 5a27b55 提交；真实取数端到端已随模拟器走查日实证（TestCity 3°C）；和风 SDK 否决决策转全局 misc 备忘

@@ -4,6 +4,7 @@ format: v1
 epic: calculator
 total-merged: 1
 last-merge: 2026-10-22
+state: maintenance
 ---
 
 # calculator
@@ -27,4 +28,4 @@ last-merge: 2026-10-22
   - 子页面 SafeArea 修复：子页面由 capabilities_page 直包无 appBar，页面内容自带 SafeArea。
 
 ## 断点
-- [断点] 下一步：输入中瞬态抑制已交付全绿；等待新子任务
+- [断点] 已完结：计算器域交付完成：块化草稿台经批次三走查确认 Kotlin 现状覆盖 T1-T8 主体，三条缺口（UPSTREAM_ERROR/tnum+LeaderDots/设计文档重锚）已补全并 72 测全绿；P2/v2 增强项登记不拆留存域内待办，随手项随时可做

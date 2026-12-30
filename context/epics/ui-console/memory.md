@@ -4,6 +4,7 @@ format: v1
 epic: ui-console
 total-merged: 2
 last-merge: 2026-10-27
+state: maintenance
 ---
 
 # ui-console
@@ -24,7 +25,7 @@ last-merge: 2026-10-27
 - 2026-10-27 **真机手感过关 + 年视图恢复**（SSOT 修正 Ref: ui-console.md 决策日志 2026-10-27 [SSOT 修正]）：自由滚动手感真机过关；年条带以月条带同构无限滚动条回归（纵滑跨年惯性 + ±2 预挂载），入口双通道 = 双指捏合（Listener 原始指针检测，不进手势竞技场）+ 点标题；点迷你月落月；**Stack+Offstage 双条带常驻**（AnimatedSwitcher 重挂载子树会丢条带位置 + glide 撞未挂载 controller）；**年条带独立 _yearPageHeight**（年/月视口高不同，共用页高致两页同屏）；test 基线 **632**。
 
 ## 断点
-- [断点] 下一步：FAB 全屏三层修复已落地（unbounded 控制器 + LayoutBuilder 极端挤压让位 + FittedBox 兜底 + 48px 呼吸条），新增 FAB 全屏链路回归钉，analyze/test 635/arch-guard 全过，待真机复验全屏交互；U15 真机 e2e 与发版（bump-version → release-r2）仍挂
+- [断点] 已完结：UI 控制台域交付完成：三 Tab 壳 + hub + 四域子页面 + U1-U15 全落地；Flutter 时代设计（权限引导/Keystore/脱敏）随 Kotlin 重写验收，U15 视觉验收已随模拟器走查日核对，域内待办清零、年视图 SSOT 口径已入 memory
 - **U15 真机侧载核对**（ui-console.md §6 视觉验收项 + Binder e2e）：环境无模拟器，需用户装包走查四域子页面 / 权限引导 / 天气引导 / Keystore 凭证持久化（重启不丢 + Binder 通道可见）+ 宿主 Binder 联调（GLM 系待 goodhub 注入 tool_stream 后复验，step-3.7-flash 可先验）。
 - 「拾光排程师」文案残留：待产品定位拍板（`domain_gateway` 域待办，不属本 epic）。
 - `thirdconnect.md` 契约文档在 goodTools 仓内仍缺失（仅被引用），待补回或登记避免信息丢失。

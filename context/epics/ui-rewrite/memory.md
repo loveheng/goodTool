@@ -40,6 +40,6 @@ last-merge: 2026-11-14
 - IME 口径定版（e2e 机型）：manifest adjustResize + 根布局 imePadding 缺一不可；表单 IME 问题走键盘流（imeAction 链）而非几何避让（Ref: ui-rewrite.md §5）。
 
 ## 断点
-- [断点] 下一步：下一步：用户复测（月界空白/标题字固定/滑删/捏合）→ parity §11 打勾收尾；全部改动未提交 git，收尾整理提交建议
+- [断点] 下一步：尾巴收口：DEGRADE 透出落地、滚动接力链/测试加固事实收敛清除，剩 binder 断连半条（需 Binder 状态端口）+ 7 处 UNCERTAIN 真机项；下一步：真机复验或 epic 收尾评估
 - S2-2 页级 VM 化完成（2026-11-11）：三屏复用样板，VM 单测 16 例，门禁全绿（详情 Ref: devlog 2026-11-11 归并批次）。
 - S1 六项完成（S1-5 基线采集器需真机跳过待补验，G0 真机门同）。G0/G1 未过前不发布 Release。
