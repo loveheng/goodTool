@@ -3,6 +3,6 @@
   "versionName": "0.1.5",
   "applicationId": "// 包名/applicationId = com.goodhub.goodtools（与生产壳保号，阶段 3 切换）。",
   "apkUrl": "https://r2.oklhj.eu.org/updates/goodtools/app-59.apk",
-  "sha256": "da2419629b6a9189fa3077a2ed6ba475dd27587c006c95f89998853096196dbd",
-  "changelog": "fix: 两风险裁决落地与走查收尾改动入库（v0.1.5+59）"
+  "sha256": "36c54639f8cc37845188e3642d22ebf325bdff5be1f9a746efef158dc3dfa876",
+  "changelog": "chore: release v0.1.5 (59)"
 }
