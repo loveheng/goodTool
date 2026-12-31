@@ -439,16 +439,24 @@ fun GeoScreen(
 
     fun readCompass() {
         Thread {
-            val reading = try {
-                locationSensor.compass()
-            } catch (e: Exception) {
-                Log.w(TAG, "罗盘读取异常: ${e.message}")
-                null
+            // 首读竞态（2026-12-31 真机实证）：离场即 releaseCompass，重进页 wireCompass 注册后
+            // 事件异步抵达，同步读 cachedCompass 必 null——短轮询等首个事件（≤600ms），
+            // 超时仍 null 才落「无磁力计读数」；页内常驻监听后续读数即时。
+            var heading: Double? = null
+            repeat(6) {
+                if (heading != null) return@repeat
+                val r = try {
+                    locationSensor.compass()
+                } catch (e: Exception) {
+                    Log.w(TAG, "罗盘读取异常: ${e.message}")
+                    null
+                }
+                if (r != null) heading = r.heading else Thread.sleep(100)
             }
             scope.launch {
-                compassText = reading?.let { "%.0f°".format(it.heading) }  // 精度（±N°）不再进胶囊：宽度临界必折行
+                compassText = heading?.let { "%.0f°".format(it) }  // 精度（±N°）不再进胶囊：宽度临界必折行
                     ?: "无磁力计读数"
-                compassAzimuth = (reading?.heading ?: 0f).toFloat()
+                compassAzimuth = (heading ?: 0.0).toFloat()
             }
         }.start()
     }

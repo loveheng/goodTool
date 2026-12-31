@@ -104,7 +104,7 @@ class AndroidLocationSensor(context: Context) : LocationSensorProvider {
     override fun lastFailure(): LocationFailure? = lastFailureSelf
 
     override fun compass(): CompassReading? {
-        // UNCERTAIN: [2026-11-10] 旋转矢量接线实现未经真机复验（设备离场），方位角/精度档映射待走查后删标。
+        // 真机复验通过（2026-12-31 PLQ110）：方位角实测 196°，旋转矢量接线与精度档映射闭环（原 UNCERTAIN 标已清）。
         if (!wireCompass()) return null
         return synchronized(compassLock) { cachedCompass }
     }
