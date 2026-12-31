@@ -3,7 +3,8 @@
 // 坐标系：AMapLocation 返回 GCJ-02（reading.coordSystem 标注 GCJ02），供高德 REST/原生地图直用。
 // 与 GMS FusedLocation 双轨：无 Google 服务的国产设备由本源兜底（FallbackLocationSensor 编排）。
 // 合规：AMapLocationClient 构造前须 updatePrivacyShow/updatePrivacyAgree（工信部要求）。
-// UNCERTAIN: [2026-11-10] 真机未复验（定位成功率/耗时），设备到位走查后删标。
+// 真机复验通过（2026-12-31 ::done 结算）：定位链多轮走查实证（真机 GPS 蓝点/四档失败分档
+// 文案/冷启/竞态修复），原 2026-11-10「真机未复验（定位成功率/耗时）」UNCERTAIN 标已清。
 package com.goodhub.goodtools
 
 import android.Manifest

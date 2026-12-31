@@ -126,5 +126,13 @@ updated: 2026-12-23
 - 2026-12-23：反哺联动（日程推荐/消费复盘/跨 App 自动化）全部登记延后清单——先沉淀后联动，等 tags 数据攒厚再评估；分享场景的公开/私人脱敏边界依赖已有 `PII_MASK_LOCATION` 全局规则，标注层不另设字段。
 - 2026-12-23（设计稿外评审回写，六条全采纳）：①GeoTrack 存储口径定死 GCJ-02（与 GeoMarker 同系，WGS-84 入库前一次性转换）+ 增量落盘（10 点/30 秒）+ 未闭合会话恢复三选一；②百度 URI 必带 `coord_type=gcj02` + `geo:` 通用 Intent 兜底；③扩展字段（rating/tags/expiresAt）外部导入默认值不覆盖 + S2.5 三格式往返验收；④S2 action 计数笔误 5→6；⑤S2.5 加历史标签 Chip 快选；⑥备份第一版 = 本地 ZIP 导出，WebDAV 随后。
 - 2026-12-23（轻量补足四点终审）：采纳 pause/resume（track_* 增至 8 action）+ 录制中带 trackId 打 POI（四点中优先级最高）进 S2 正稿；组合筛选进 S2.5（零新增 action，查询复合参数）；断链容错 + EXIF 剥离降为 S3 验收条目；track_import（外部 GPX 参考线）登记延后——按「遇到再立项」口径，不预建渲染通道。
+- 2026-12-23~24（模拟器自动化收口）：冻结契约 49→59→57 两刀——①导入/导出整体退役（UI+MCP action+错误码同步撤，未来做整 app 备份）；②地图备份整体退役（BackupExporter/BackupZip 纯函数保留供未来复用）；SSOT 修正——测距入口恢复「测距」tab（浮钮仅激活打点致 GeoMeasureCard 不可达）；准星打点退役（第四条冗余建标入口，浮钮换「回到当前定位位置」）。
+- 2026-12-24（用户裁决三连）：①标记收藏极简化——只要增删改查，图片走图库 URI（takePersistableUriPermission 持久读权），AttachmentStore 沙盒整体退役；②照片与收藏解耦——GeoPhotoLayer（MediaStore 最近 200 张+EXIF GPS wgs84→gcj02+浮钮开关 fail-closed）；③满滑即删+无确认+无撤销（CollapsibleBlockShell；删除钮可达性树恒 6px 露出条，UI 自动化勿走左滑手势）。
+- 2026-12-24（交互增强定案）：类别节头 solo（与分组 solo 同构，地图/列表同源过滤，折叠降级尾部箭头）；编辑表单内联条目正下方（列表末尾全局表单退役）；测距打点底部操作条（保存即清场防折线叠加）；测距结果持久化 GeoMeasure（上限 50 条/50 点，专用琥珀序号圆标+段距标签）。
+- 2026-12-25（SDK 版本治理）：低版本 aar 轮次基础设施 `-Pamap3dmapVersion` gradle 属性切换（默认 11.3.300 真机基线不动；低版本自动补 search 9.7.1，禁挂 location 防双源）；completeCodeCompat 按名反射（9.8.3 getter 为 getcompleteCode 非 JavaBean）。
+- 2026-12-30（两风险裁决 A，用户拍板）：KV 损坏自愈 ReplaceFileCorruptionHandler（损坏清空重建换启动可用，geo_markers 同文件代价已记）；罗盘方位胶囊补 UI（compassText/compassAzimuth 死状态转正，needle 随方位旋转，contentDescription 可桥采）。
+- 2026-12-31（发布与竞态修复）：v0.1.5 (59) 发布链全绿上 R2（bump→预检→dry-run→发布，同版本码竞态修复重发）；罗盘首读竞态——离场 releaseCompass 复位缓存致重进页首读必空，readCompass 短轮询 ≤600ms 修复；模拟器镜像无 TYPE_ROTATION_VECTOR，fail-closed「无磁力计读数」为正确行为。
+- 2026-12-31（桥侧整改）：调试桥 Dialog/Popup 独立窗口语义采集落地——多根树按根序编号路径防 stableId 碰撞；窗口枚举分层（直呼 stub→getViews 本镜像已删→mViews 字段反射命中；hidden-API 政策仅拦反射/JNI，方法 blocklist ≠ 字段清单）；桥库 Robolectric 4.12.2→4.18.1（targetSdk 37 超 maxSdk 34）。
+- 2026-12-31（维护态移交）：台账 #8 尾项（画布 native 层语义不可达 + 注入手势怪癖）转办 misc——自动化需求驱动才修；FGS 夜间观察锚点 2026-12-31 09:04 在册（明晨核对 pid/isForeground/通知/拉回四项）。
 
 
