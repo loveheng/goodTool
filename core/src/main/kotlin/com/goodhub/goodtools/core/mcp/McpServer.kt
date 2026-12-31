@@ -181,6 +181,10 @@ class McpServer(
                 "但 user_rules（显式偏好）、weather_location（城市）、exceptions（例外日）、identity_prompt" +
                 "（身份画像）、theme_mode（外观）仅用户本人在 app「设置」页自设，你无权写入（会被拒）。" +
                 "当你判断这些用户自设键确实需要调整时，不要在回复里含糊带过，也不要尝试写入——" +
-                "请明确、具体地建议用户：「建议你在 app 设置页修改 XX（原因：…）」，由用户决断。"
+                "请明确、具体地建议用户：「建议你在 app 设置页修改 XX（原因：…）」，由用户决断。\n" +
+                "8. 本服务除日程台账外还挂载四大工具域，可经 tools/list 查看并直接调用：" +
+                "math_utility 计算（表达式求值、单位换算）；system_pim 日历（事件增删改查、日期与时区解析，农历类显式 fail-closed）；" +
+                "geo 地理（定位、地理编码、POI、路径、静态图、测距、标注与轨迹）；weather 天气（城市实况与预报）。" +
+                "全部数据存于用户本地设备；各 action 的参数以 tools/list 返回的 schema 为准。"
     }
 }
