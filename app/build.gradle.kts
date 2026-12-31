@@ -237,10 +237,10 @@ dependencies {
     //（宿主未接线则行为不变）、能力图声明扩展（opensOverlayNodeId / POP 关闭边）。
     // 0.5.1：自动化测试 SDK 完善项——ui_contains 加 regex 参数（spec 验收断言：坐标正则
     // 不出现/入口文案断言），其余 0.5.0 能力平面不变。
-    debugImplementation("com.appdebugbridge:app-debug-bridge:0.5.1")
+    debugImplementation("com.appdebugbridge:app-debug-bridge:0.5.6")
     // Compose 采集器下沉（debug-only，api(:library) 自动带上本体依赖）
     // 0.5.1 轮未变（采集器无改动，其 POM 传递解析本体 0.5.1）
-    debugImplementation("com.appdebugbridge:app-debug-bridge-compose:0.4.9")
+    debugImplementation("com.appdebugbridge:app-debug-bridge-compose:0.5.0")
 }
 
 tasks.withType<Test> {
