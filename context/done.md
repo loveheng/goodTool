@@ -73,3 +73,7 @@ format: v2
 - [2026-12-30] 阶段 3 切换影响清单待执行：AGENTS.md/coding-standards.md/index.md/plan.md 的架构表述已勘误（2026-11-10），build-apk.sh 与 release-r2.sh 已切 gradle；剩余核对 docs/product/*.md 的 Flutter 实现表述是否需勘误 (src: ai) (域: native-migration)
 - [2026-12-30] SettingsKv DataStore 无 CorruptionHandler：真机损坏注入实证 goodtools_settings_ds 文件损坏 → CorruptionException 穿透 init/runBlocking → 应用启动崩溃循环（每次开机必崩无法自愈）。fail-visible 设计本身无错，但启动路径组合成不可恢复态——裁决点：装 ReplaceFileCorruptionHandler（空 Preferences 自愈，非关键 KV 建议口径）或 runtime 边界捕获降级到默认 KV（src: ai, 真机走查 2026-12-30） (src: ai) (域: geo)
 - [2026-12-30] 罗盘接线死状态：GeoScreen compassText/compassAzimuth 全仓仅声明+赋值两处、无任何渲染消费方（真机磁力计读数无法从 UI 验证，写后即丢）。裁决点：补指北/方位胶囊 UI（对齐 ui-console 设计）或删除死状态与磁力计接线省电（src: ai, 真机走查 2026-12-30） (src: ai) (域: geo)
+- [2026-12-31] S0｜S0-1 开 R8 + 分区 keep（AIDL/Gson/高德/序列化）+ SDK consumer rules 实证；验收 = Release 冷启无 NoSuchMethodError (src: ai) (域: native-migration)
+- [2026-12-31] 真机视觉复验未完成：设备 USB 连续两次掉线；重连后需复验各页并重建 adb forward tcp:8765 tcp:8765（走查 #4 依赖该转发） (src: ai) (域: native-migration)
+- [2026-12-31] G0 真机门：Release 包冷启 + Binder tools/list 四域 33 action + 出网四处（天气/高德/ICS/自更新）抽样；过门前 app-release-unsigned.apk 禁止发布 (src: ai) (域: native-migration)
+- [2026-12-31] `McpServer._builtinInstructions` 仍为「拾光排程师」模板文案（自 shiguang 提取），与 goodTools 四大能力（计算/日历/地理/天气）角色不符——会误导 LLM 客户端按排程师行事。重写须产品定位拍板，故登记待办而非 S8 擅改 (src: ai) (域: domain_gateway)

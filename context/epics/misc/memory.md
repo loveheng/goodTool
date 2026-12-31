@@ -16,4 +16,4 @@ last-merge: 2026-12-21
 - [日历] 滑动卡顿修复终态（gfxinfo janky 80.8%→13.4%）：月网格计算移出组合期热路径——CalendarViewModel._gridCache + loadGrids 后台预热（月档±12/年档±30）；MonthBand/YearBand 禁 remember(y,m){port.monthGrid} 直读端口，改读缓存。
 - [计算器] 死焦点机制禁复辟：只注册未 attach 的 FocusRequester + 屏级代 requestFocus 必抛 IllegalStateException（真机五连崩实证）；焦点语义归工作页（CalcBlockEditor 进入即自聚焦），屏级仅消费落点不代请求。
 ## 断点
-- [断点] 下一步：compose-stability 门禁红（unstable 16>14，存量批账非今日引入）待用户裁决基线；修复已真机全绿待提交 git
+- [断点] 下一步：等待新子任务（排程 T0-T3 见 decisions.md 2026-12-31 misc 节；T0/T1 已结，主线移交 native-migration）
