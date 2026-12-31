@@ -98,3 +98,23 @@ last-merge: none
 ## misc
 
 （misc 兜底恒为末节。）
+
+### [2026-12-31] 待办台账全量开发排程（17 条 → T0-T3 波次） (src: 用户)
+
+**场景/痛点** —— 台账 17 条（全局 2/域内 15）无全局执行顺序：::next 推导只按「block > 修复/风险 > 功能/测试 > misc」类型优先级取候选，跨域依赖链（R8 → 真机走查 → G0 → 发布放行）无显式排程，会话恢复的取数顺序靠临场判断。用户委托排程并登记。
+
+**最终决定** —— 四波次；本节为跨域排程 SSOT，条目本体不动（仍在各域 todos.md），引用一律域+日期+关键词（#N 为临时编号不入档）：
+- **T0 清场（即刻）**：geo 修复提交——断点遗留「真机全绿待提交」（AmapLocationSensor + docs/context），先行清场；提交动作需用户放行；
+- **T1 裁决（与 T2 可并行）**：compose-stability 门禁基线裁决（unstable 16>14，存量批账非新引入）→ 裁决后修复转绿——门禁红压住后续全部 UI 批次验收，越早裁决越好；
+- **T2 发布关键链（native-migration 主线，串行，卡发布）**：
+  1. S0-1 开 R8 + 分区 keep + consumer rules 实证（native-migration 11-11 环境条）；
+  2. 真机视觉复验（11-10 风险条；重连后重建 adb forward tcp:8765）；
+  3. P2-6 平台源真机走查（FusedLocation / READ_CALENDAR 运行时授权 fail-closed）；
+  4. S0-3 FGS specialUse + POST_NOTIFICATIONS 真机验收（Android 15 夜间随调随起）；
+  5. domain_gateway `_builtinInstructions` 重写（10-20 文档条）——产品定位拍板 + 文案随版发出，须赶在 G0 前；
+  6. G0 真机门总验收（Release 冷启 + Binder 四域 33 action + 出网四处抽样）→ 发布放行。
+  运行口径（misc 10-20 风险条）：跑 `:core:test` / 门禁前 `adb forward --remove tcp:8765`，跑完恢复；
+- **T3 发布后增强（calculator）**：P2 三件（光标中段拆块/退格合块 → ans 引用高亮+注释分节块 → 纯文本查看/导出）→ v2 打包件（拖拽排序/块级 What-if 禁用/依赖可视化/统计汇总块；动工前过方案准入）；
+- **挂起不排期**：geo 桥自动化不可达面两条（12-30 / 12-31 测试条，需求驱动才修）；**纯备忘不排期**：全局和风 SDK 评估结论、env-doctor 环境提醒、McpControllerTest flaky、ui-rewrite S2-1 收官记录——其中 env-doctor 与 adb forward 两条分别为构建前与 T2 各步的前置检查口径。
+
+**收敛条件** —— ① G0 过门或发布计划变更 ⇒ 本排程整体重排；② T2 某步被外部阻塞（真机不在手/凭据问题）超过 3 天 ⇒ 断点记录阻塞源后跳下一可动步，禁死等；③ 新增待办按依赖就近插入波次，不重排已排项；S2-1 收官条残余两条（KV 损坏启动崩溃 / 罗盘死状态）补登记待用户确认，确认后按修复类就近插入（崩溃类优先于 T3）。
