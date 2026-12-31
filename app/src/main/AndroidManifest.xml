@@ -27,14 +27,16 @@
 
     <!-- goodhub 本地 Binder 插件契约：signature 权限护门，宿主同签名 app 才可调起。
          发现靠 intent action + SERVER_ID/SERVER_TITLE meta-data（非包名约定）。
-         权限声明方收敛（2026-12-28）：MCP_SERVER 的 <permission> 定义归服务提供方
-         拾光（app.shiguang.shiguang）单源持有——同 signature 权限只允许一个包定义，
+         权限声明方收敛（2026-12-28 治理拍板，SSOT=goodshare
+         docs/design/mcp-permission-ownership.md）：MCP_SERVER 的 <permission> 定义归
+         goodhub 宿主单源持有——同 signature 权限只允许一个包定义，
          多声明方导致 INSTALL_FAILED_DUPLICATE_PERMISSION 无法共存安装。本 app 降为
          纯 <uses-permission> 引用方，服务护门语义不变。 -->
     <uses-permission android:name="com.zzh.goodhub.permission.MCP_SERVER" />
 
     <application
         android:name=".GoodToolsApp"
+        android:enableOnBackInvokedCallback="true"
         android:label="goodTools"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
