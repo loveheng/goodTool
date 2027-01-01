@@ -39,7 +39,13 @@ last-merge: 2026-11-14
 - 走查自动化基建：ui_walkthrough.py 收编 adb 链（wait_until/goto_domain/dismiss_keyboard/set_alphabet_keyboard 等原语，仅失败留证）；debug-regression 项目工具登记；app-debug-bridge 0.4.7→0.5.0（视觉回归/降级收紧/自愈锚点/采集器下沉 artifact，宿主新端口未接线行为不变）；0.5.0 真机四项全绿 + scenario/replay 双绿。
 - IME 口径定版（e2e 机型）：manifest adjustResize + 根布局 imePadding 缺一不可；表单 IME 问题走键盘流（imeAction 链）而非几何避让（Ref: ui-rewrite.md §5）。
 
+## 尾巴收口与结算（2026-12-30~2027-01-01）
+- DEGRADE [fg_unavailable] 透出落地：McpController.enable 补 lastError+notifyListeners，调试页状态行可见（v2 §4.6）；滚动接力链经对账已实现清除；测试加固经对账事实收敛（VM/端口测试 6 文件 36 例 > 30 例）。
+- binder 断连半条已随 BinderStatusPort 落地清除（:core 端口 + StatusScreen 消费 + GoodToolsRuntime 装配单点）。
+- UNCERTAIN 4 处删标结算（AmapLbsPort 搜索/AmapMapCanvas 渲染手势/GoodToolsApp 桥锚点/CalendarScreen 滚动接力链）——实证 = 2026-12-30 模拟器+真机双平台复验五项 ✓ + 真机四轮打磨；白名单失效行（GeoTool.kt 文案）清理，uscan stale_whitelist=0。
+- 2027-01-01 用户授权按序收尾，临时 epic 归档终态；:app:compileDebugKotlin + :core:test + :app:testDebugUnitTest 全绿。
+
 ## 断点
-- [断点] 下一步：尾巴收口：DEGRADE 透出落地、滚动接力链/测试加固事实收敛清除，剩 binder 断连半条（需 Binder 状态端口）+ 7 处 UNCERTAIN 真机项；下一步：真机复验或 epic 收尾评估
+- [断点] 已完结：UI v2 迁移评估与实施随 native-migration 收官；UNCERTAIN 全量结算删标、binder 断连半条随 BinderStatusPort 落地清除；2027-01-01 归档终态。
 - S2-2 页级 VM 化完成（2026-11-11）：三屏复用样板，VM 单测 16 例，门禁全绿（详情 Ref: devlog 2026-11-11 归并批次）。
 - S1 六项完成（S1-5 基线采集器需真机跳过待补验，G0 真机门同）。G0/G1 未过前不发布 Release。

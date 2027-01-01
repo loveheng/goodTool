@@ -17,3 +17,6 @@ state: maintenance
 - [KV] 损坏自愈 CorruptionHandler（数据清空换启动可用，geo_markers 同文件代价已记）；自愈后可写回归过
 - [桥] Dialog/Popup 独立窗口语义采集落地（桥库 0.5.6/0.5.0，mViews 字段反射分层）；画布 native 层+注入手势怪癖=登记不可达面（转办 misc，需求驱动才修）
 - [FGS] 夜间观察锚点 2026-12-31 09:04：真机 release 起 MCP 服务（KEY_ENABLED=1+restoreIfNeeded 链）；明晨核对 pid/isForeground/通知/拉回四项
+
+## 断点
+- [断点] 已完结：地理标注域交付完成（v0.1.5 上 R2，发布链/真机/模拟器证据链全绿）；桥不可达面已转办 misc

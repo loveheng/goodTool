@@ -4,6 +4,7 @@ format: v1
 epic: domain_gateway
 total-merged: 0
 last-merge: none
+state: maintenance
 ---
 
 # domain_gateway
@@ -30,4 +31,4 @@ last-merge: none
 - 2026-10-20 **四域矩阵闭环（P2-⑧ 装配）**：`system_pim`(14，含 5 个 W 档) 经 S6-P1→P2-⑧ 落地并装配进 `tool_face_assembly.dart`，线级 = **4 域 26 action**（24 个可用，`calendar_resolve_date` / `calendar_tz_convert` 为显式 fail-closed，待农历引擎与 `package:timezone`）。**`CommandGateway` 写门禁首次在生产路径闭环**（admits → validate → dispatch → Actor），arch-guard R7 从扫描模式变真门禁。
 
 ## 断点
-- [断点] 下一步：等待新子任务（排程师文案残留已清：12-31 用户拍板保留人设+补四大能力，已落码过门禁）
+- [断点] 已完结：四域 44 action 网关全落地（契约/矩阵/SDK 0.2.0 对齐），排程师 BUILTIN_INSTRUCTIONS 门禁 12-31 用户拍板重写过门；待决待办清零

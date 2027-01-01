@@ -2,8 +2,8 @@
 dev-loop: lessons
 format: v1
 epic: global
-total-merged: 9
-last-merge: 2026-12-30
+total-merged: 10
+last-merge: 2027-01-01
 ---
 
 # lessons
@@ -122,7 +122,11 @@ last-merge: 2026-12-30
 
 **Kotlin 2.4 Compose Gradle 插件稳定性配置 API 换复数形式** — 现象: `stabilityConfigurationFile.set(...)` / `enableStrongSkippingMode.set(true)` 报 deprecated script compilation error，`stabilityConfigurationFiles.add(file(...))` 报 None of the following candidates applicable | 根因: Kotlin 2.4 Compose Gradle 插件用复数 `ListProperty<RegularFile>` 取代单文件 API，Strong Skipping 已默认开启；`add()` 只收 `RegularFile`/`Provider<out RegularFile>`，`project.file()` 返回普通 `File` 类型不匹配 | 处置: 改 `stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))`；报告开关用 `-PcomposeReports=true` 包住 `metricsDestination`/`reportsDestination`，默认关闭不拖慢编译 | 回归: `toolbox run compose-stability`（裸跑生成 + 阈值断言）与 `--self-test`；口径见 docs/project/compose-stability.md (Ref: ui-rewrite)
 
+## baseline-profile（Baseline Profiles 工具链 × AGP 9 · 2027-01-01 归并）
+
+**androidx.baselineprofile 1.5.0 × AGP 9.1 接入四坑** — 现象: com.android.test 模块配置报 `Unresolved reference 'managedDevices'`，改 `testOptions.managedDevices` 后 `'devices'` 仍 Unresolved；StartupBenchmark 编译报 `CompilationMode.BaselineProfile` 与 `device`/`waitForIdle` Unresolved（而 `pressHome` 正常）；`generateBaselineProfile` 报 `No connected devices`（GMD 任务未注册）| 根因: ① AGP 9 移除旧 GMD DSL 位，新家 = `testOptions.managedDevices.localDevices`；② benchmark 1.5.0 移除 `CompilationMode.BaselineProfile` 嵌套类（BaselineProfile 编译模式 = `Partial(baselineProfileMode=...)`）；③ `MacrobenchmarkScope` 的 UiDevice 面上移父类 `androidx.test.uiautomator.UiAutomatorTestScope`，且 benchmark-macro POM 对 uiautomator 非 compile scope 传递——编译期父类缺失致继承成员全 Unresolved，须显式 `implementation("androidx.test.uiautomator:uiautomator:2.3.0")`；④ 插件 1.5.0 未向 AGP 9 内置测试平台注册 GMD 生成任务 | 处置: GMD DSL 落 localDevices；Partial 构造替代嵌套类；显式补 uiautomator 编译依赖；生成走手动模拟器（`emulator -avd pixel35 -no-window` + connected 路径）| 回归: `baselineprofile/build.gradle.kts` 四处注释 + AGP 9 系接 baselineprofile 插件按此排雷 (Ref: misc)
+
 ## 待归并（inbox）
 
-（空——2026-12-30 归并进 calendar/geo/ui 节）
+（空——2027-01-01 归并进 baseline-profile 节）
 

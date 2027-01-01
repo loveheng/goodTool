@@ -44,6 +44,9 @@ state: planning
 - 2026-11-11 **UX 批量走查四类**：不顺手六项（pickMode 激活钮可达、凭证成功才清空、令牌确认弹窗、收藏两段确认、权限 Denied/Missing 分色）、反馈缺失九项 F1-F9（天气搜索 loading、服务启停在途禁用、草稿保存失败提示等）、误解六项 M1-M6（撤销倒计时独立、Host 卡读实际生效值、token 30s 回掩码等）、发现性五项 D1-D5 + 低优先级五项 L1-L5（双通道兜底、snackbar 人话化）。
 - 2026-11-11 **日历极简化两轮**（用户口径：悬浮控件挤占功能面积）：删副标题/档位钮行/常驻提示行；弹出层手势化 + nestedScroll 滚动接力（升降档/关闭）、把手行点按=关闭；后回补 Refresh 图标、near 档吸附 minOf 修正、月分隔签与月块小标互斥。手势兜底豁免留痕见 plan 决策日志。
 - 2026-11-11 **人类视角文案清理**：架构黑话/开发术语→人话（抽屉副标、药丸重复小字、能力页术语等）；遗留观察项：抽屉动画期快速点击丢失（框架 ModalNavigationDrawer 行为，低成本无解）。
+- 2026-12-30 **批次二发布链预检（S0-1/S0-3 实证闭环）**：S0-1 R8 已开 + proguard-rules.pro 18 条 keep 齐备；S0-3 FGS specialUse 实证 isForeground=true/types=0x40000000/channel=mcp_service；Release 签名 apksigner 验证通过（指纹 12c067fd…）；G0 门 Binder 侧通，HTTP 8765 被 shiguang 占用属环境事实非代码缺陷。
+- 2026-12-30 **S1 门禁 6 条账实对账全部事实收敛清除**：契约冻结断言（ContractFreezeTest 47 action/错误码全集）/K1-K6 护栏 + pre-commit-gate 按 .kt 分派/类型级护栏/黄金向量对拍/基线采集 Runner（debug-regression.sh 编排）/legacy-reference tag——逐条实证在位；域内原待办系 Flutter 时代计划口径未回收。
+- 2027-01-01 **测试地基 flaky 根治**（用户授权改核心测试）：McpControllerTest 增 enableReady 就绪等待（enable 返回值断言 + HTTP ping 轮询 2s 超时），6 处 enable 调用点全量切换，端口占用/时序问题确定性失败带真实原因；删除无引用 assertNull0；todos #12 端口占用半边随之吸收。
 
 ## 断点
-- [断点] 下一步：S1 门禁 6 条事实收敛清除，域内剩 G0 真机门/S0-1 R8 实证/S0-3 夜间验收等真机项；下一步：真机验证 HTTP 8765 启动与 G0 门全链，或 ::done 结算评估
+- [断点] 下一步：G0 真机门（唯一剩余，A-D 批次收官完成 01-01）——S0-3 FGS 夜间四项核对 + P2-6 平台源授权走查，待真机到场；过门后 ::done 结算评估

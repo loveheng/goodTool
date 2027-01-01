@@ -1,0 +1,1 @@
+- [2027-01-01] v2 候选休眠（需求驱动再启）：长按拖拽排序；块级禁用 What-if；依赖关系可视化；统计汇总块（sum/total——需扩 evalLine 内核端口，落地前过方案准入，见 decisions.md 2026-10-21 ADR） (src: calculator::done 收官转休眠)

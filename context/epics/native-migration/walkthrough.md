@@ -50,17 +50,17 @@
 
 | 文件 | 标记 | 收敛路径 | 结果 |
 |------|------|----------|------|
-| `AmapLbsPort.kt` | UNCERTAIN 原生搜索命中率/路线耗时 | 走查 #9 实证 | ☐ |
-| `AmapMapCanvas.kt` | UNCERTAIN 渲染/相机/手势/折线手感 | 走查 #9 目视 | ☐ |
-| `CalculatorViewModel.kt` | DEGRADE 草稿保存失败可见提示 | 走查 #6 / 单测 | ☐ |
-| `AndroidSettingsKv.kt` | UNCERTAIN DataStore 迁移/读写/失败路径 | 走查 #3 + R2 | ☐ |
-| `AmapLocationSensor.kt` | UNCERTAIN 定位成功率/耗时 | 走查 #10 | ☐ |
-| `CalendarScreen.kt` | UNCERTAIN 滚动接力链未实现 | 转风险待办（非真机可收敛） | ☐ |
-| `GoodToolsApp.kt` | UNCERTAIN 端口/token 抓取与锚点密度 | 走查 #2 + bridge 通道 | ☐ |
-| `AndroidLocationSensor.kt` | UNCERTAIN 旋转矢量方位角/精度档映射 | 走查 #9 指北针 | ☐ |
-| `McpController.kt` | DEGRADE `[fg_unavailable]` 仅 HTTP 无保活 | 走查 #4 前台通知 | ☐ |
-| `QWeatherProvider.kt` ×3 | DEGRADE 429 冷却/回放缓存/预警弱依赖 | 走查 #8 + 单测留痕 | ☐ |
-| `IcsHolidayProvider.kt` ×2 | DEGRADE 节假日源不可用空表 fallback | 走查 #7 + 单测留痕 | ☐ |
+| `AmapLbsPort.kt` | UNCERTAIN 原生搜索命中率/路线耗时 | 走查 #9 实证 | ✅ 12-30 双平台实证（搜索命中 5 POI，S2-1①），标已删 |
+| `AmapMapCanvas.kt` | UNCERTAIN 渲染/相机/手势/折线手感 | 走查 #9 目视 | ✅ 12-30 真机全渲染+建标/平移/缩放/删除手势闭环（S2-1④），标已删 |
+| `CalculatorViewModel.kt` | DEGRADE 草稿保存失败可见提示 | 走查 #6 / 单测 | ✅ 01-01 D7 定性低危有意（可见提示非静默），.degrade-whitelist |
+| `AndroidSettingsKv.kt` | UNCERTAIN DataStore 迁移/读写/失败路径 | 走查 #3 + R2 | ✅ 12-30 迁移/读写真机实证（S2-1③），标已删 |
+| `AmapLocationSensor.kt` | UNCERTAIN 定位成功率/耗时 | 走查 #10 | ✅ 12-30 真机 GPS 蓝点+相机自飞（S2-1②），标已删（文件注释留痕） |
+| `CalendarScreen.kt` | UNCERTAIN 滚动接力链未实现 | 转风险待办（非真机可收敛） | ✅ 11-26~27 日历手势全链改造落地（nestedScroll 滚动接力），随实现删标 |
+| `GoodToolsApp.kt` | UNCERTAIN 端口/token 抓取与锚点密度 | 走查 #2 + bridge 通道 | ✅ 12-30 桥锚点密度可数（S2-1⑤），标已删 |
+| `AndroidLocationSensor.kt` | UNCERTAIN 旋转矢量方位角/精度档映射 | 走查 #9 指北针 | ✅ 12-31 PLQ110 实测方位角 196°（文件注释留痕），标已删 |
+| `McpController.kt` | DEGRADE `[fg_unavailable]` 仅 HTTP 无保活 | 走查 #4 前台通知 | ✅ 12-30 调试页状态行透出实证 + 01-01 D7 白名单 |
+| `QWeatherProvider.kt` ×3 | DEGRADE 429 冷却/回放缓存/预警弱依赖 | 走查 #8 + 单测留痕 | ✅ 01-01 D7 白名单（cooldown/回放缓存/alerts）+ 16 测留痕 |
+| `IcsHolidayProvider.kt` ×2 | DEGRADE 节假日源不可用空表 fallback | 走查 #7 + 单测留痕 | ✅ 01-01 D7 白名单（空表/warm 失败）+ Composite 内置表回落核实 |
 
 ## 签字
 

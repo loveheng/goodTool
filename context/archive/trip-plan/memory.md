@@ -4,6 +4,7 @@ format: v1
 epic: trip-plan
 total-merged: 1
 last-merge: 2026-12-23
+state: maintenance
 ---
 
 # trip-plan
@@ -19,4 +20,4 @@ last-merge: 2026-12-23
 - 呼吸光圈失效句柄防御（AmapMapCanvas try-catch + 置 null 停帧）；GeocodeSearch 弱网 3.5s 超时兜底弹框。
 
 ## 断点
-- [断点] 下一步：真机回归走查或验收收尾
+- [断点] 已完结：行程（trip）功能已于 2026-12-24 整体移除（trip_* action/TripStore/GeoTripActors/GeoTripPort/行程 UI 面板），挂载文档已退役为墓碑；功能真退役晋级终态

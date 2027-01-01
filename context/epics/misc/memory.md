@@ -2,8 +2,8 @@
 dev-loop: memory
 format: v1
 epic: misc
-total-merged: 2
-last-merge: 2026-12-21
+total-merged: 3
+last-merge: 2027-01-01
 ---
 
 # misc
@@ -15,5 +15,6 @@ last-merge: 2026-12-21
 - [验证坑] BACK 三层模型=IME 收键盘→BackHandler→页面（键盘开着时 BACK 到不了应用层）；装机后必须验证落地（「41 tasks」≠ install 成功，adb 掉线可静默未装）；条件表达式里的 composable lambda 会被解析成语句块（Unit?）须先绑显式类型 val；edit_file 锚定函数签名须连 @Composable 注解行一起取。
 - [日历] 滑动卡顿修复终态（gfxinfo janky 80.8%→13.4%）：月网格计算移出组合期热路径——CalendarViewModel._gridCache + loadGrids 后台预热（月档±12/年档±30）；MonthBand/YearBand 禁 remember(y,m){port.monthGrid} 直读端口，改读缓存。
 - [计算器] 死焦点机制禁复辟：只注册未 attach 的 FocusRequester + 屏级代 requestFocus 必抛 IllegalStateException（真机五连崩实证）；焦点语义归工作页（CalcBlockEditor 进入即自聚焦），屏级仅消费落点不代请求。
+- [启动性能] TTFM 画像终态（12-25）：debug ~910ms / release 稳态 ~259ms（Fully drawn ≈ Displayed，无二次延迟波），瓶颈在 Compose 首帧非 MCP 装配；Baseline Profiles 已接入（ADR-20270101-1，Ref: misc/decisions.md）——产物 16589 规则行入库随 release 打包（R8 重写）；AGP 9.1 × 插件 1.5.0 四坑见 lessons [baseline-profile] 节；模拟器 benchmark = 接线冒烟 + 同环境趋势（噪声 ~500ms 不具代表性），真机验收位 = PLQ110 复测对比 259ms 基线。
 ## 断点
-- [断点] 下一步：等待新子任务（排程 T0-T3 见 decisions.md 2026-12-31 misc 节；T0/T1 已结，主线移交 native-migration）
+- [断点] 下一步：Baseline Profiles 真机验收位——PLQ110 到场后 am start -W 复测 TTFM 对比 259ms 基线（或真机跑 StartupBenchmark）；其余等待新子任务
