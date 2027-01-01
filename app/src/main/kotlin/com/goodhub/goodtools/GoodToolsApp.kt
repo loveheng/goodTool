@@ -3,9 +3,6 @@
 // 调试桥（app-debug-bridge，debugImplementation）按变体装配：debug sourceSet 提供
 // 真实实现，release sourceSet 提供空实现；主源码零引用桥接类，否则 Release 变体在
 // compileReleaseKotlin 阶段即 Unresolved reference。
-// UNCERTAIN: [2026-11-10] 真机未复验（端口/token 抓取与 Compose 树锚点密度）；
-//   本页 UI 为 Compose——View 树语义树仅到 ComposeView 层级，细粒度锚点定位依赖
-//   contentDescription，后续可加 Compose semantics 映射（域内待办）。
 package com.goodhub.goodtools
 
 import android.app.Activity

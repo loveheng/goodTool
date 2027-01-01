@@ -782,8 +782,6 @@ private fun handleDateLabel(date: String?): String {
  * 近全屏 0.85 / 全屏（视口高−180dp）。把手行 = 抓手 + 日期文字 + 热区 44dp，
  * 点把手 = 滑出收起（旧版拍板口径 + 基线 _dismiss 滑出补齐）；拖拽松手：下甩过速度
  * 阈值或拉到 peek 以下过位移阈值即滑出关闭，否则吸附最近档。展开时由外部「全屏/半屏」钮升降档。
- * UNCERTAIN: [2026-11-10] 滚动接力链（列表顶下拉降档/内容不足上推升档）已实现，
- *   待真机复验手感（设备到位走查后删标）。
  */
 @Composable
 private fun CalendarSheetPanel(

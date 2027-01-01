@@ -2,7 +2,6 @@
 // override searchPlaces / route——原生 SDK 优先（同步调用），异常回落 REST 父实现。
 // 原生链走 Native Key（manifest meta-data 鉴权），REST 链走 Web Key 懒读，双轨互补。
 // 坐标系：原生 SDK 输入输出均为 GCJ-02（端口契约口径一致，无需转换）。
-// UNCERTAIN: [2026-11-10] 真机未复验（原生搜索命中率/路线耗时），设备到位走查后删标。
 package com.goodhub.goodtools
 
 import android.content.Context

@@ -4,7 +4,6 @@
 // 手势（捏合缩放/平移由 SDK 原生承载，缩放回报回写状态）+ 点击选点 + 指北重置。
 // 坐标系注意：高德地图渲染要求 GCJ-02——LBS 搜索结果天然是 GCJ-02 可直用；
 // GPS（WGS-84）读数须经 `CoordConvert.wgsToGcj` 转换后再传入本画布。
-// UNCERTAIN: [2026-11-10] 真机未复验（渲染/相机/手势/折线手感），设备到位走查后删标。
 package com.goodhub.goodtools
 
 import android.graphics.Color

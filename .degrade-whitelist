@@ -1,3 +1,20 @@
-# degrade-scan 本仓白名单（每行一个正则，# 为注释行）
-# 机制见 ai-sideeffect-guard §3：只登记定性为「有意降级」的路径；
-# 对应路径修复后须删行恢复监控。禁预置条目——首跑基线评估后再逐条登记。
+# degrade-scan 本仓白名单——2027-01-01 首跑基线评估登记（D7 清扫轮）
+# 评估口径 = ai-sideeffect-guard §4：7 处 DEGRADE 逐处核读定性「有意降级·低危」，
+# 注释/可见透出/日志链完整；高危与未核实为零（无 (风险) 转办）。
+# 条目形态 = 命中行内容正则（dscan is_whitelisted 为「路径或命中行」单面 search）。
+# 对应路径修复后必须删行恢复监控（白名单 = 已知有意，≠ 已修复）。
+
+# 草稿保存失败：Log.w + _saveError 可见提示（输入流优先 = 计算器终态拍板，非静默）
+DEGRADE.*保存失败不打断输入流
+# 前台服务启动失败：fail-open（HTTP 回环继续服务）+ lastError 透出调试页可见
+DEGRADE.*fg_unavailable
+# 和风 429 冷却期：回放缓存并 markCached 标记陈旧数据（不混充实时）
+DEGRADE.*weather_cooldown
+# 和风取数失败：有缓存回放、无缓存 fail-closed 返错误（降级有边界）
+DEGRADE.*回放缓存（陈旧数据
+# 预警弱依赖失败：置空不阻断主数据（weather.md「并发聚合与部分降级」契约）
+DEGRADE.*weather_alerts_unavailable
+# ICS 节假日源不可用：空表 fallback（不编造）+ versionValue 透出 error 态（Composite 内置表回落）
+DEGRADE.*空表 fallback
+# 同上（2026-11-10 泛 Exception 兜底，同路径同语义）
+DEGRADE: \[2026-11-10\] 同上
