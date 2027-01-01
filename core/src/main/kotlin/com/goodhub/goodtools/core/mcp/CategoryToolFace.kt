@@ -379,27 +379,5 @@ class CategoryToolFace(
     }
 }
 
-/** LLM 弱类型输出宽容解析（防数字/布尔被包成字符串等漂移）。
- *
- * **G5**：仅允许在**子操作入参边界**使用；不可解析一律返回 null，由子操作
- * 转成带 `code` 的 [SubActionResult.error]，**禁止取默认值兜底**。
- */
-fun parseDouble(val0: Any?): Double? = when (val0) {
-    is Number -> val0.toDouble()
-    is String -> val0.toDoubleOrNull()
-    else -> null
-}
-
-fun parseInt(val0: Any?): Int? = when (val0) {
-    is Int -> val0
-    is Long -> if (val0 in Int.MIN_VALUE..Int.MAX_VALUE) val0.toInt() else null
-    is Double -> val0.toInt()
-    is String -> val0.toIntOrNull()
-    else -> null
-}
-
-fun parseBool(val0: Any?): Boolean? = when (val0) {
-    is Boolean -> val0
-    is String -> if (val0.lowercase() == "true") true else if (val0.lowercase() == "false") false else null
-    else -> null
-}
+// G5 宽容解析原语已迁 core/action/ParamReader.kt（2027-01-01 收敛为唯一实现；
+// 本文件不再持解析原语，tools/service 层统一从 core.action 引入）。

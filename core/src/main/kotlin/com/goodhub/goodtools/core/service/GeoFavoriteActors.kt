@@ -7,6 +7,7 @@ package com.goodhub.goodtools.core.service
 import com.goodhub.goodtools.core.action.Command
 import com.goodhub.goodtools.core.action.CommandGateway
 import com.goodhub.goodtools.core.action.UserCommandResult
+import com.goodhub.goodtools.core.action.parseDouble
 
 class GeoFavoriteActors(
     private val store: FavoritePlaceStore,
@@ -41,8 +42,8 @@ class GeoFavoriteActors(
             )
         }
 
-        val lat = asDouble(p["lat"])
-        val lng = asDouble(p["lng"])
+        val lat = parseDouble(p["lat"])
+        val lng = parseDouble(p["lng"])
         if (lat == null || lng == null) {
             return UserCommandResult.failure(
                 "MISSING_ARGUMENT",
@@ -147,13 +148,4 @@ class GeoFavoriteActors(
     }
 
     private fun listCount(): Int = store.list().size
-
-    companion object {
-        /** LLM 弱类型漂移：数字可包字符串（宽容解析）。 */
-        fun asDouble(v: Any?): Double? = when (v) {
-            is Number -> v.toDouble()
-            is String -> v.trim().toDoubleOrNull()
-            else -> null
-        }
-    }
 }

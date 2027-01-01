@@ -14,9 +14,9 @@ import com.goodhub.goodtools.core.mcp.CategoryTool
 import com.goodhub.goodtools.core.mcp.SubAction
 import com.goodhub.goodtools.core.mcp.SubActionResult
 import com.goodhub.goodtools.core.mcp.ToolVisibility
+import com.goodhub.goodtools.core.action.parseDouble
+import com.goodhub.goodtools.core.action.parseInt
 import com.goodhub.goodtools.core.mcp.encode
-import com.goodhub.goodtools.core.mcp.parseDouble
-import com.goodhub.goodtools.core.mcp.parseInt
 import com.goodhub.goodtools.core.units.UnitConverter
 
 /** 公开入口：构建 `math_utility` 领域网关（计算 + 换算），注册 4 个子操作。

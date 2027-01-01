@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # goodTools · 功能 → 代码落点索引
@@ -64,7 +64,13 @@ updated: 2026-12-30
 
 ### 4.2 超标清单（只减不增）
 
-（空——Flutter 时代清单随源码退役；新超标按 standards §8.2 登记于此）
+> 2027-01-01 首次如实登记（standards §8.2 软红线 800 行）：此前清单空置而实际超标，本轮架构评估补登。
+
+| 文件 | 行数 | 超标内容 | 拆分切缝 |
+|---|---|---|---|
+| `app/src/main/kotlin/com/goodhub/goodtools/GeoScreen.kt` | 1585 | 地图页聚合标记/测距/画线/照片/离线地图/图层六类功能 | 按底部面板域拆分（面板为现成组件切缝） |
+| `app/src/main/kotlin/com/goodhub/goodtools/CalendarScreen.kt` | 944 | 三档无限滚动 + 密度点 | 滚动档位组件独立 |
+| `core/src/main/kotlin/com/goodhub/goodtools/core/tools/GeoTool.kt` | 851 | geo 26 action 单文件（2027-01-01 G5 收敛后自 858 减至 851） | W 档子操作（Marker*/Group*/Track* 共 10 个）独立成文件 |
 
 ### 4.3 环境基线（SDK 与契约）
 

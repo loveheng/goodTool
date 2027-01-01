@@ -13,9 +13,9 @@ import com.goodhub.goodtools.core.mcp.SubAction
 import com.goodhub.goodtools.core.mcp.SubActionResult
 import com.goodhub.goodtools.core.mcp.ToolVisibility
 import com.goodhub.goodtools.core.mcp.WeatherProvider
+import com.goodhub.goodtools.core.action.parseDouble
+import com.goodhub.goodtools.core.action.parseInt
 import com.goodhub.goodtools.core.mcp.WeatherResult
-import com.goodhub.goodtools.core.mcp.parseDouble
-import com.goodhub.goodtools.core.mcp.parseInt
 
 /** 合法预报天数（weather.md：1~3 走 /v7/weather/3d，>3 走 /v7/weather/7d）。 */
 private const val MIN_DAYS = 1

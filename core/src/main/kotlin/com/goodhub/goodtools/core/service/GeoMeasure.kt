@@ -7,6 +7,7 @@ package com.goodhub.goodtools.core.service
 import com.goodhub.goodtools.core.action.Command
 import com.goodhub.goodtools.core.action.CommandGateway
 import com.goodhub.goodtools.core.action.UserCommandResult
+import com.goodhub.goodtools.core.action.parseDouble
 import com.goodhub.goodtools.core.mcp.SettingsKv
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
@@ -113,8 +114,8 @@ class GeoMeasureActors(
             )
         }
         val points = rawPoints.mapIndexed { i, p ->
-            val lat = GeoFavoriteActors.asDouble((p as? Map<*, *>)?.get("lat"))
-            val lng = GeoFavoriteActors.asDouble((p as? Map<*, *>)?.get("lng"))
+            val lat = parseDouble((p as? Map<*, *>)?.get("lat"))
+            val lng = parseDouble((p as? Map<*, *>)?.get("lng"))
             if (lat == null || lng == null || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
                 return UserCommandResult.failure(
                     "INVALID_ARGUMENT",

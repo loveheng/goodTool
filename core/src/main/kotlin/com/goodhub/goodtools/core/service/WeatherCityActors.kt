@@ -14,6 +14,7 @@ package com.goodhub.goodtools.core.service
 import com.goodhub.goodtools.core.action.Command
 import com.goodhub.goodtools.core.action.CommandGateway
 import com.goodhub.goodtools.core.action.UserCommandResult
+import com.goodhub.goodtools.core.action.parseDouble
 
 /** 天气域用户侧命令族（`user_weather_*` 前缀）。 */
 class UserWeatherCityAddCommand(payload: Map<String, Any?>) :
@@ -58,8 +59,8 @@ class WeatherCityActors(
             )
         }
 
-        val lat = asDouble(p["lat"])
-        val lng = asDouble(p["lng"])
+        val lat = parseDouble(p["lat"])
+        val lng = parseDouble(p["lng"])
         if (lat == null || lng == null) {
             return UserCommandResult.failure(
                 "MISSING_ARGUMENT",
@@ -128,10 +129,4 @@ class WeatherCityActors(
     }
 
     private fun listCount(): Int = store.list().size
-
-    private fun asDouble(v: Any?): Double? = when (v) {
-        is Number -> v.toDouble()
-        is String -> v.trim().toDoubleOrNull()
-        else -> null
-    }
 }

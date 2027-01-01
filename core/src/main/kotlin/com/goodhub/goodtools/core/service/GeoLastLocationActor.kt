@@ -7,6 +7,7 @@ package com.goodhub.goodtools.core.service
 import com.goodhub.goodtools.core.action.Command
 import com.goodhub.goodtools.core.action.CommandGateway
 import com.goodhub.goodtools.core.action.UserCommandResult
+import com.goodhub.goodtools.core.action.parseDouble
 import com.goodhub.goodtools.core.mcp.SettingsKv
 import com.goodhub.goodtools.core.mcp.SettingsKeys
 
@@ -20,8 +21,8 @@ class GeoLastLocationActor(val kv: SettingsKv) {
     /** 记住上次定位点。载荷 `{lat, lng}`（GCJ-02 显示坐标）。 */
     fun save(cmd: Command): UserCommandResult {
         val p = cmd.payload
-        val lat = GeoFavoriteActors.asDouble(p["lat"])
-        val lng = GeoFavoriteActors.asDouble(p["lng"])
+        val lat = parseDouble(p["lat"])
+        val lng = parseDouble(p["lng"])
         if (lat == null || lng == null) {
             return UserCommandResult.failure(
                 "MISSING_ARGUMENT",

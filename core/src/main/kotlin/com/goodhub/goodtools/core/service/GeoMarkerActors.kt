@@ -6,7 +6,13 @@ package com.goodhub.goodtools.core.service
 
 import com.goodhub.goodtools.core.action.Command
 import com.goodhub.goodtools.core.action.CommandGateway
+import com.goodhub.goodtools.core.action.ParamException
+import com.goodhub.goodtools.core.action.ParamUpdate
 import com.goodhub.goodtools.core.action.UserCommandResult
+import com.goodhub.goodtools.core.action.parseDouble
+import com.goodhub.goodtools.core.action.optStr
+import com.goodhub.goodtools.core.action.paramGuarded
+import com.goodhub.goodtools.core.action.parseBool
 import com.google.gson.Gson
 import java.security.SecureRandom
 
@@ -72,13 +78,13 @@ class GeoMarkerActors(
     // -------------------------------------------------------------------
 
     fun markerAdd(p: Map<String, Any?>): UserCommandResult {
-        val name = p.string("name") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 name（非空字符串）")
+        val name = optStr(p, "name") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 name（非空字符串）")
         if (name.length > MARKER_NAME_MAX_LENGTH) {
             return fail("INVALID_ARGUMENT", "name 超长（$name.length > $MARKER_NAME_MAX_LENGTH 字符）")
         }
-        val lat = GeoFavoriteActors.asDouble(p["lat"])
+        val lat = parseDouble(p["lat"])
             ?: return fail("MISSING_ARGUMENT", "缺少必填参数 lat / lng（数值）")
-        val lng = GeoFavoriteActors.asDouble(p["lng"])
+        val lng = parseDouble(p["lng"])
             ?: return fail("MISSING_ARGUMENT", "缺少必填参数 lat / lng（数值）")
         if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
             return fail("INVALID_ARGUMENT", "经纬度越界（lat=$lat, lng=$lng）", "纬度 -90~90，经度 -180~180")
@@ -163,65 +169,61 @@ class GeoMarkerActors(
         }
     }
 
-    fun markerUpdate(p: Map<String, Any?>): UserCommandResult {
-        val id = p.string("id") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 id")
+    /** 更新标记（C3 方案 A：ParamUpdate 异常流）。字段合并语义保真：
+     *  name/lat/lng/category/visited 值非 null 才动；note/groupId 键存在即动
+     *  （显式 null = 清除）；rating 显式非 null 才动。 */
+    fun markerUpdate(p: Map<String, Any?>): UserCommandResult = paramGuarded {
+        val u = ParamUpdate(p)
+        val id = u.reqStr("id", "缺少必填参数 id")
         val all = store.listMarkers()
         val old = all.firstOrNull { it.id == id }
-            ?: return fail("NOT_FOUND", "标记 id 不存在：$id", "先读标记列表取有效 id")
+            ?: return@paramGuarded fail("NOT_FOUND", "标记 id 不存在：$id", "先读标记列表取有效 id")
 
-        var name = old.name
-        p["name"]?.let {
-            name = (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() }
-                ?: return fail("INVALID_ARGUMENT", "name 须为非空字符串")
-            if (name.length > MARKER_NAME_MAX_LENGTH) {
-                return fail("INVALID_ARGUMENT", "name 超长（> $MARKER_NAME_MAX_LENGTH 字符）")
-            }
-        }
-        var lat = old.lat
-        var lng = old.lng
-        p["lat"]?.let { lat = GeoFavoriteActors.asDouble(it) ?: return fail("INVALID_ARGUMENT", "lat 须为数值") }
-        p["lng"]?.let { lng = GeoFavoriteActors.asDouble(it) ?: return fail("INVALID_ARGUMENT", "lng 须为数值") }
+        val name = u.mergedStr(
+            "name", old.name, "name 须为非空字符串",
+            maxLen = MARKER_NAME_MAX_LENGTH, maxLenMsg = "name 超长（> $MARKER_NAME_MAX_LENGTH 字符）",
+        )
+        val lat = u.mergedDbl("lat", old.lat, "lat 须为数值")
+        val lng = u.mergedDbl("lng", old.lng, "lng 须为数值")
         if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-            return fail("INVALID_ARGUMENT", "经纬度越界（lat=$lat, lng=$lng）")
+            throw ParamException("INVALID_ARGUMENT", "经纬度越界（lat=$lat, lng=$lng）")
         }
-        var category = old.category
-        p["category"]?.let {
-            category = MarkerCategory.parse(it)
-                ?: return fail("INVALID_ARGUMENT", "非法 category：$it", "可选 SCENIC/FOOD/HOTEL/TRANSPORT/OTHER")
-        }
+        val category = u.mergedBy(
+            "category", old.category,
+            "非法 category：${p["category"]}", "可选 SCENIC/FOOD/HOTEL/TRANSPORT/OTHER",
+        ) { MarkerCategory.parse(it) }
         var note = old.note
         if ("note" in p) {
-            note = p["note"]?.let { it as? String ?: return fail("INVALID_ARGUMENT", "note 须为字符串") }
+            val raw = p["note"]
+            if (raw != null && raw !is String) throw ParamException("INVALID_ARGUMENT", "note 须为字符串")
+            note = raw as? String
             if ((note?.length ?: 0) > MARKER_NOTE_MAX_LENGTH) {
-                return fail("INVALID_ARGUMENT", "note 超长（> $MARKER_NOTE_MAX_LENGTH 字符）")
+                throw ParamException("INVALID_ARGUMENT", "note 超长（> $MARKER_NOTE_MAX_LENGTH 字符）")
             }
         }
         var groupId = old.groupId
         if ("groupId" in p) {
-            groupId = p["groupId"]?.let {
-                (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() }
-                    ?: return fail("INVALID_ARGUMENT", "groupId 须为非空字符串或 null")
+            val raw = p["groupId"]
+            groupId = if (raw == null) {
+                null
+            } else {
+                (raw as? String)?.trim()?.takeIf { s -> s.isNotEmpty() }
+                    ?: throw ParamException("INVALID_ARGUMENT", "groupId 须为非空字符串或 null")
             }
             if (groupId != null && store.listGroups().none { g -> g.id == groupId }) {
-                return fail("NOT_FOUND", "分组不存在：$groupId")
+                throw ParamException("NOT_FOUND", "分组不存在：$groupId")
             }
         }
         var visited = old.visited
         if ("visited" in p) {
-            visited = when (val raw = p["visited"]) {
-                is Boolean -> raw
-                is String -> raw.lowercase().let { s ->
-                    when (s) { "true" -> true; "false" -> false; else -> return fail("INVALID_ARGUMENT", "visited 须为布尔值：$raw") }
-                }
-                else -> return fail("INVALID_ARGUMENT", "visited 须为布尔值")
-            }
+            visited = parseBool(p["visited"]) ?: throw ParamException("INVALID_ARGUMENT", "visited 须为布尔值")
         }
         var rating = old.rating
         if ("rating" in p && p["rating"] != null) {
             rating = parseRating(p["rating"])
-                ?: return fail("INVALID_ARGUMENT", "rating 须为 1~5 整数（0 = 清除评分）")
+                ?: throw ParamException("INVALID_ARGUMENT", "rating 须为 1~5 整数（0 = 清除评分）")
         }
-        return try {
+        try {
             val updated = old.copy(
                 name = name, lat = lat, lng = lng, category = category,
                 note = note, groupId = groupId, visited = visited, rating = rating,
@@ -235,7 +237,7 @@ class GeoMarkerActors(
     }
 
     fun markerDelete(p: Map<String, Any?>): UserCommandResult {
-        val id = p.string("id") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 id")
+        val id = optStr(p, "id") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 id")
         val deleted = writer.deleteMarker(id)
         if (!deleted) {
             return fail("NOT_FOUND", "标记 id 不存在：$id", "先读标记列表取有效 id")
@@ -247,7 +249,7 @@ class GeoMarkerActors(
     }
 
     fun groupAdd(p: Map<String, Any?>): UserCommandResult {
-        val name = p.string("name") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 name（非空字符串）")
+        val name = optStr(p, "name") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 name（非空字符串）")
         if (name.length > FAVORITE_FOLDER_NAME_MAX_LENGTH) {
             return fail("INVALID_ARGUMENT", "name 超长（> $FAVORITE_FOLDER_NAME_MAX_LENGTH 字符）")
         }
@@ -260,8 +262,8 @@ class GeoMarkerActors(
     }
 
     fun groupUpdate(p: Map<String, Any?>): UserCommandResult {
-        val id = p.string("id") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 id")
-        val name = p.string("name") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 name（非空字符串）")
+        val id = optStr(p, "id") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 id")
+        val name = optStr(p, "name") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 name（非空字符串）")
         if (name.length > FAVORITE_FOLDER_NAME_MAX_LENGTH) {
             return fail("INVALID_ARGUMENT", "name 超长（> $FAVORITE_FOLDER_NAME_MAX_LENGTH 字符）")
         }
@@ -276,7 +278,7 @@ class GeoMarkerActors(
     }
 
     fun groupDelete(p: Map<String, Any?>): UserCommandResult {
-        val id = p.string("id") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 id")
+        val id = optStr(p, "id") ?: return fail("MISSING_ARGUMENT", "缺少必填参数 id")
         val released = writer.deleteGroup(id)
         if (released < 0) {
             return fail("NOT_FOUND", "分组 id 不存在：$id")
@@ -337,7 +339,3 @@ class GeoMarkerActors(
             UserCommandResult.failure(code, msg, suggestion)
     }
 }
-
-/** Map<String, Any?> 便捷读取：trim 后非空字符串，否则 null。 */
-private fun Map<String, Any?>.string(key: String): String? =
-    (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }

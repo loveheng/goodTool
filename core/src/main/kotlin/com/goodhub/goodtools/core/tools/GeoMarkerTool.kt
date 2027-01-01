@@ -4,6 +4,7 @@
 package com.goodhub.goodtools.core.tools
 
 import com.goodhub.goodtools.core.action.Command
+import com.goodhub.goodtools.core.action.parseDouble
 import com.goodhub.goodtools.core.mcp.SubAction
 import com.goodhub.goodtools.core.mcp.SubActionResult
 import com.goodhub.goodtools.core.service.GeoMarkerActions
@@ -132,15 +133,15 @@ internal class GeoMarkerNearSub(private val store: GeoMarkerStore) : SubAction {
     override val paramSignature = "marker_near(lat: number, lng: number, radiusMeters?: number) [必填: lat, lng]"
 
     override fun execute(params: Map<String, Any?>): SubActionResult {
-        val lat = com.goodhub.goodtools.core.service.GeoFavoriteActors.asDouble(params["lat"])
+        val lat = parseDouble(params["lat"])
             ?: return SubActionResult.error("MISSING_ARGUMENT", "geo.marker_near: MISSING_ARGUMENT：缺少必填参数 lat / lng")
-        val lng = com.goodhub.goodtools.core.service.GeoFavoriteActors.asDouble(params["lng"])
+        val lng = parseDouble(params["lng"])
             ?: return SubActionResult.error("MISSING_ARGUMENT", "geo.marker_near: MISSING_ARGUMENT：缺少必填参数 lat / lng")
         if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
             return SubActionResult.error("INVALID_ARGUMENT", "geo.marker_near: INVALID_ARGUMENT：经纬度越界（lat=$lat, lng=$lng）")
         }
         val radius: Double? = if ("radiusMeters" in params) {
-            val v = com.goodhub.goodtools.core.service.GeoFavoriteActors.asDouble(params["radiusMeters"])
+            val v = parseDouble(params["radiusMeters"])
             if (v == null || v <= 0) {
                 return SubActionResult.error("INVALID_ARGUMENT", "geo.marker_near: INVALID_ARGUMENT：radiusMeters 须为正数")
             }

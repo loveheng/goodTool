@@ -27,10 +27,10 @@ import com.goodhub.goodtools.core.mcp.LocationSensorProvider
 import com.goodhub.goodtools.core.mcp.SubAction
 import com.goodhub.goodtools.core.mcp.SubActionResult
 import com.goodhub.goodtools.core.mcp.ToolVisibility
+import com.goodhub.goodtools.core.action.parseBool
+import com.goodhub.goodtools.core.action.parseDouble
+import com.goodhub.goodtools.core.action.parseInt
 import com.goodhub.goodtools.core.mcp.encode
-import com.goodhub.goodtools.core.mcp.parseDouble
-import com.goodhub.goodtools.core.mcp.parseInt
-import com.goodhub.goodtools.core.mcp.parseBool
 
 /** 合法的路径规划模式（高德四模态，超出即 INVALID_ARGUMENT，不静默兜底 driving）。 */
 private val ROUTE_MODES = setOf("driving", "walking", "bicycling", "transit")
@@ -114,13 +114,6 @@ fun buildGeoTool(
 // ---------------------------------------------------------------------------
 // 入参宽容解析（G5）：不可解析一律返回 null → 转带 code 的 error，**禁取默认值兜底**
 // ---------------------------------------------------------------------------
-
-/** 数值（高德偶以字符串形式返回 duration/distance）。 */
-private fun num(v: Any?): Double? = when (v) {
-    is Number -> v.toDouble()
-    is String -> v.toDoubleOrNull()
-    else -> null
-}
 
 /** `{lat, lng}` 对象 → 坐标点。 */
 private fun parsePoint(val0: Any?): GeoPoint? {
@@ -569,7 +562,7 @@ internal class GeoSearchPoiSub(private val http: GeoHttpProvider) : SubAction {
                         put("lat", loc.lat)
                         put("lng", loc.lng)
                     }
-                    if (m["distance"] != null) put("distance", num(m["distance"]))
+                    if (m["distance"] != null) put("distance", parseDouble(m["distance"]))
                 }
             }
             linkedMapOf<String, Any?>("count" to pois.size, "pois" to pois)
@@ -689,8 +682,8 @@ private fun parseRouteBody(body: Map<String, Any?>): Map<String, Any?> {
     }
     val host = candidates.first() as Map<*, *>
 
-    val distanceMeters = num(host["distance"])
-    val durationSec = num(host["duration"])
+    val distanceMeters = parseDouble(host["distance"])
+    val durationSec = parseDouble(host["duration"])
     if (distanceMeters == null && durationSec == null) {
         throw ParseException("路径段缺少 distance / duration")
     }
@@ -700,8 +693,8 @@ private fun parseRouteBody(body: Map<String, Any?>): Map<String, Any?> {
         if (s !is Map<*, *>) return@mapNotNull null
         linkedMapOf<String, Any?>(
             "instruction" to s["instruction"],
-            "distance" to num(s["distance"]),
-            "duration" to num(s["duration"]),
+            "distance" to parseDouble(s["distance"]),
+            "duration" to parseDouble(s["duration"]),
         )
     }
 
@@ -710,7 +703,7 @@ private fun parseRouteBody(body: Map<String, Any?>): Map<String, Any?> {
         put("distanceMeters", distanceMeters)
         put("durationSec", durationSec)
         put("steps", steps)
-        if (taxiCost != null) put("taxiCost", num(taxiCost))
+        if (taxiCost != null) put("taxiCost", parseDouble(taxiCost))
     }
 }
 
