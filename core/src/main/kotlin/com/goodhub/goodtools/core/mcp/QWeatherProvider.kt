@@ -222,7 +222,7 @@ class QWeatherProvider(
             if (clock().isBefore(cooldown)) {
                 synchronized(cache) {
                     cache[cacheKey]?.let { cached ->
-                        // DEGRADE: [weather_cooldown] 429 冷却期内回放缓存
+                        // DEGRADE: [2026-11-10] [weather_cooldown] 429 冷却期内回放缓存
                         return markCached(cached.result)
                     }
                 }
@@ -279,7 +279,7 @@ class QWeatherProvider(
                 // 频控自愈 / 取数失败：有缓存一律回放（标 isCached），不静默编造数据。
                 synchronized(cache) {
                     cache[cacheKey]?.let { cached ->
-                        // DEGRADE: [weather_${e.code}] 回放缓存（陈旧数据，不混充实时）
+                        // DEGRADE: [2026-11-10] [weather_${e.code}] 回放缓存（陈旧数据，不混充实时）
                         return markCached(cached.result)
                     }
                 }
@@ -509,7 +509,7 @@ class QWeatherProvider(
                 ?.map { m -> m.entries.associate { it.key.toString() to it.value } }
                 ?: emptyList()
         } catch (e: Exception) {
-            // DEGRADE: [weather_alerts_unavailable] 预警弱依赖失败——仅降级为空数组，
+            // DEGRADE: [2026-11-10] [weather_alerts_unavailable] 预警弱依赖失败——仅降级为空数组，
             // 不阻断 now/forecast 主数据（weather.md「并发聚合与部分降级」）。
             emptyList()
         }

@@ -92,11 +92,11 @@ class IcsHolidayProvider(
                 "ics-holiday:${Instant.now()}"
             }
         } catch (e: CalendarFeedException) {
-            // DEGRADE: 节假日源不可用 → 空表 fallback（不编造），记日志不静默。
+            // DEGRADE: [2026-11-10] 节假日源不可用 → 空表 fallback（不编造），记日志不静默。
             versionValue = "ics-holiday:error"
             System.err.println("[DEGRADE] IcsHolidayProvider.warm 源不可用：${e.code} ${e.message}")
         } catch (e: Exception) {
-            // DEGRADE: 同上。
+            // DEGRADE: [2026-11-10] 同上。
             versionValue = "ics-holiday:error"
             System.err.println("[DEGRADE] IcsHolidayProvider.warm 失败：$e")
         }

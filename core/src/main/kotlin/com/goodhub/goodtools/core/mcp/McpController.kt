@@ -132,7 +132,7 @@ class McpController(
                 try {
                     foregroundStarter.invoke()
                 } catch (e: Exception) {
-                    // DEGRADE: [fg_unavailable] 前台服务不可用（VM 测试/平台未就绪）——仅 HTTP 无保活
+                    // DEGRADE: [2026-12-30] [fg_unavailable] 前台服务不可用（VM 测试/平台未就绪）——仅 HTTP 无保活
                     println("[DEGRADE][fg_unavailable] 前台服务未启动: $e")
                     // DEGRADE 透出（ui-rewrite v2 §4.6）：保活受限必须在调试页可见，不只留日志——
                     // 服务继续运行（仅 HTTP 回环可达），状态行与运行态并存即为「受限」语义。
