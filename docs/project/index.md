@@ -26,6 +26,7 @@ updated: 2026-12-30
 | Compose 稳定性基建 | 报告开关 + 稳定性声明 + 门禁脚本 | `app/build.gradle.kts`、`app/compose-stability.conf`、`scripts/agent-tools/compose-stability.sh` | `-PcomposeReports=true` 显式开启；产物 `app/build/compose-metrics/`；四道机械门禁之 G4，见 `coding-standards.md` §10.2 |
 | 平台源 | 定位（FusedLocation + 罗盘）/ 系统日历 / 凭证 / KV | `app/src/main/kotlin/com/goodhub/goodtools/{AndroidLocationSensor,AndroidSystemCalendarPort,AndroidSettingsKv,KeystoreSecretStore}.kt`、`app/src/main/AndroidManifest.xml` | 定位缺权限 fail-closed 返 null 打 [LOC] 日志；compass = TYPE_ROTATION_VECTOR 惰性监听 + 方位角缓存；系统日历缺权限抛 `CalendarFeedException` 由合并层转 warnings |
 | 测试 | 内核 + 壳单测（无设备可跑） | `core/src/test/kotlin/**`（544 例）、`app/src/test/kotlin/**`（30 例：SettingsPort/WeatherCityPort/CalcFission/CalIndexMath/更新域） | 门禁 `./gradlew :app:testDebugUnitTest :core:test` 全绿；计数口径 = `@Test` 注解实扫 |
+| 启动性能 | Baseline Profile 生成与启动回归测试面 | `baselineprofile/`（build.gradle.kts + src/main/kotlin/.../StartupBaselineProfile.kt、StartupBenchmark.kt）、`app/src/release/generated/baselineProfiles/`、`app/build.gradle.kts`（androidx.baselineprofile 插件 + profileinstaller） | 生成 = `./gradlew :app:generateBaselineProfile`（当前走手动模拟器 connected 路径，GMD 任务未注册——AGP 9 缺口见 lessons [baseline-profile]）；AGP 9 GMD DSL = `testOptions.managedDevices.localDevices`；模拟器 benchmark = 接线冒烟 + 同环境趋势，代表性度量归真机验收位（ADR-20270101-1） |
 
 ## 2. 文档落点
 

@@ -9,6 +9,10 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    // Baseline Profiles 链路（2027-01-01 启动优化轮 C1 裁决放行）：R2 自更新 sideload
+    // 无 Play Cloud Profiles 兜底，profile 必须打进 APK——本插件接管生成产物源集与
+    // release 打包（R8 重建混淆映射，isMinifyEnabled=true 兼容，AGP 8.0+）。
+    id("androidx.baselineprofile")
 }
 
 // 默认凭证从 .env 读取（.gitignore 第 41 行已忽略；模板见 .env.example）。
@@ -204,6 +208,15 @@ dependencies {
     // 端口签名不动——SettingsKv 同步面经 runBlocking(IO) 适配，旧 goodtools_settings
     // 一次性迁移进 DataStore）。纯 Android 库，仅 :app 适配层使用（R4 :core 不碰）。
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Baseline Profile 官方链路三件套之三（profileinstaller）：APK 内嵌 profile 在安装时
+    // 被 PackageManager dexopt 消费（minSdk 34 = 安装时编译路径全覆盖）；本库承担旧路径
+    // 回退与 profile 写入重试，按官方推荐挂链路。
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+
+    // profile 生成源接线：:baselineprofile 测试模块产物经本配置进 app 源集；
+    // 生成命令 = ./gradlew :app:generateBaselineProfile（GMD api35 无人值守跑）。
+    baselineProfile(project(":baselineprofile"))
 
     // :app 端口层 JVM 单测（与 :core 共用 JUnit5 BOM，无设备可跑）。
     testImplementation(platform("org.junit:junit-bom:5.10.2"))
