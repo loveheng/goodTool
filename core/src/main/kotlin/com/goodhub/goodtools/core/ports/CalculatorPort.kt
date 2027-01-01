@@ -60,11 +60,14 @@ class CalculatorPort {
         )
     }
 
-    /** 行内解析调度器（草稿纸单行口径）：空行返回 null；ans 引用、百分号后缀、
+    /** 行内解析调度器（草稿纸单行口径）：空行与注释行返回 null；ans 引用、百分号后缀、
      *  全角符号归一、单位换算分流后交内核求值。纯 JVM，无平台依赖。 */
     fun evalLine(rawLine: String, ans: String? = null): CalcView? {
         val line = rawLine.trim()
         if (line.isEmpty()) return null
+        // 注释·分节行（P2）：`#` 或 `//` 开头 = 全宽纯文本注记，不触发求值（与空行同语义
+        // 返回 null——evaluateAll 天然跳过、不进 ans 链），供草稿分节标题与备注。
+        if (isCommentLine(line)) return null
 
         var normalized = line
             .replace("×", "*")
@@ -108,6 +111,15 @@ class CalculatorPort {
 
     companion object {
         private val ANS_REF = Regex("""\bans\b""", RegexOption.IGNORE_CASE)
+
+        /** 行是否含 ans 引用（P2 高亮判定，渲染层用；纯 JVM 可测）。 */
+        fun usesAnsRef(line: String): Boolean = ANS_REF.containsMatchIn(line.trim())
+
+        /** 注释·分节行判定（`#`/`//` 开头）：求值层与渲染层同源口径（P2）。 */
+        fun isCommentLine(line: String): Boolean {
+            val t = line.trimStart()
+            return t.startsWith("#") || t.startsWith("//")
+        }
         private val PERCENT_SUFFIX = Regex("""(\d+(?:\.\d+)?)%""")
         // 单位串收中文与拉丁字母；连接字 to / in / 换算 同义（与 Dart 原型逐字对齐）。
         private val UNIT_LINE = Regex(

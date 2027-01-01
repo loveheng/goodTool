@@ -69,8 +69,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -326,6 +330,8 @@ fun CalculatorScreen(
             },
             onPrev = { editing = editIdx - 1; vm.setFocused(editIdx - 1) },
             onNext = { editing = editIdx + 1; vm.setFocused(editIdx + 1) },
+            onEnterBlock = { vm.onEnter(editIdx) },
+            onBackspaceAtPrev = { vm.onBackspaceAtStart(editIdx) },
             onClose = { editing = null },
             copyText = { value, label -> copyText(value, label) },
         )
@@ -398,7 +404,16 @@ fun CalculatorScreen(
                                         Modifier
                                             .width(AppDimens.space2)
                                             .fillMaxHeight()
-                                            .background(if (view != null && !view.ok) AppPalette.danger else Color.Transparent),
+                                            // P2 行语义色条：错误 danger ＞ 注释·分节行 muted ＞
+                                            // ans 引用块 info，其余透明（安静纸面不留色）。
+                                            .background(
+                                                when {
+                                                    view != null && !view.ok -> AppPalette.danger
+                                                    CalculatorPort.isCommentLine(fieldValues[i].text) -> AppPalette.textMuted
+                                                    CalculatorPort.usesAnsRef(fieldValues[i].text) -> AppPalette.l1Info
+                                                    else -> Color.Transparent
+                                                },
+                                            ),
                                     )
                                     Box(
                                         modifier = Modifier
@@ -429,7 +444,14 @@ fun CalculatorScreen(
                                     } else {
                                         Text(
                                             fieldValues[i].text,
-                                            style = AppType.blockInput.copy(color = AppPalette.onSurfaceVariant),
+                                            // P2：注释·分节行全宽纯文本弱化展示（不求值，同 evalLine 口径）。
+                                            style = AppType.blockInput.copy(
+                                                color = if (CalculatorPort.isCommentLine(fieldValues[i].text)) {
+                                                    AppPalette.textMuted
+                                                } else {
+                                                    AppPalette.onSurfaceVariant
+                                                },
+                                            ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             // 有结果时让公式自然收窄，剩余宽度交 Leader Dots（§4）。
@@ -571,6 +593,10 @@ private fun CalcBlockEditor(
     onInsertBelow: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    /** P2：回车（imeAction 与物理键盘统一入口）= 中段拆块 / 行尾跳块 / 末块新建。 */
+    onEnterBlock: () -> Unit,
+    /** P2：行头退格（物理键盘）= 并入上一块。 */
+    onBackspaceAtPrev: () -> Unit,
     onClose: () -> Unit,
     copyText: (String, String) -> Unit,
 ) {
@@ -626,11 +652,25 @@ private fun CalcBlockEditor(
                 onValueChange = onValueChange,
                 modifier = Modifier
                     .weight(1f)
-                    .focusRequester(rowFocus),
+                    .focusRequester(rowFocus)
+                    .onPreviewKeyEvent { e ->
+                        // P2 物理键盘路径：Enter 统一走拆块/跳块入口；行头 Backspace 合并上一块。
+                        // （软键盘行头退格不派发删除事件，为已知不可达面——不做 zero-width hack。）
+                        when {
+                            e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) -> {
+                                onEnterBlock(); true
+                            }
+                            e.type == KeyEventType.KeyDown && e.key == Key.Backspace &&
+                                fieldValue.selection.start == 0 && fieldValue.text.isNotEmpty() -> {
+                                onBackspaceAtPrev(); true
+                            }
+                            else -> false
+                        }
+                    },
                 textStyle = AppType.workInput.copy(color = AppPalette.onSurface),
                 singleLine = true,
                 keyboardOptions = KbOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { if (hasNext) onNext() }),
+                keyboardActions = KeyboardActions(onNext = { onEnterBlock() }),
                 cursorBrush = SolidColor(AppPalette.l1Info),
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {

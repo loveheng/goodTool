@@ -196,7 +196,7 @@ class CalculatorViewModel(
             try {
                 withContext(Dispatchers.IO) { draft.save(content) }
             } catch (e: Exception) {
-                // DEGRADE: 保存失败不打断输入流（输入流优先），但升级为可见提示，不静默蒸发。
+                // DEGRADE: [2026-11-11] 保存失败不打断输入流（输入流优先），但升级为可见提示，不静默蒸发。
                 Log.w("[DEGRADE]", "草稿保存失败: ${e.message}")
                 _saveError.value = "草稿自动保存失败：${e.message ?: "写入异常"}（当前内容请手动复制留存）"
             }
@@ -283,6 +283,73 @@ class CalculatorViewModel(
         _focused.value = i
         scheduleSave()
         return false
+    }
+
+    /** P2 光标回车（P2｜光标中段回车拆块）：中段 = 本块一分为二（后半成新块，焦点落新块
+     *  行头，ans 链经 commit 全量重算）；行尾 = 跳下一块；末块行尾 = 新建空块并落焦点。
+     *  软键盘（imeAction）与物理键盘共用入口。 */
+    fun onEnter(i: Int) {
+        if (i !in _fieldValues.value.indices) return
+        val cur = _fieldValues.value[i]
+        val cursor = cur.selection.start.coerceIn(0, cur.text.length)
+        if (cursor < cur.text.length) {
+            _undoSnapshot.value = _lines.value.toList()
+            val head = cur.text.substring(0, cursor)
+            val tail = cur.text.substring(cursor)
+            val nl = _lines.value.toMutableList().also {
+                it[i] = head
+                it.add(i + 1, tail)
+            }
+            val nf = nl.mapIndexed { idx, t ->
+                when (idx) {
+                    i -> TextFieldValue(head, TextRange(head.length))
+                    i + 1 -> TextFieldValue(tail, TextRange.Zero)
+                    else -> TextFieldValue(t, TextRange(t.length))
+                }
+            }
+            commit(nl, nf)
+            _focused.value = i + 1
+            _focusTarget.value = i + 1
+            _userEdited.value = true
+            scheduleSave()
+        } else if (i + 1 < _lines.value.size) {
+            // 行尾回车：跳下一块（等价既有 onNext 语义，不改内容）。
+            _focused.value = i + 1
+            _focusTarget.value = i + 1
+        } else {
+            // 末块行尾回车：新建空块（ghost 语义由空文本承载）并落焦点。
+            val nl = _lines.value + ""
+            val nf = _fieldValues.value + TextFieldValue("", TextRange.Zero)
+            commit(nl, nf)
+            _focused.value = nl.lastIndex
+            _focusTarget.value = nl.lastIndex
+            _userEdited.value = true
+            scheduleSave()
+        }
+    }
+
+    /** P2 行头退格合块：非空块光标在行头时并入上一块（焦点回上一块接缝）。仅物理键盘
+     *  可达——软键盘在光标行头不派发删除事件，为已知不可达面（不做 zero-width hack）。 */
+    fun onBackspaceAtStart(i: Int) {
+        if (i <= 0 || i >= _lines.value.size) return
+        val cur = _fieldValues.value[i]
+        if (cur.selection.start != 0 || cur.text.isEmpty()) return
+        _undoSnapshot.value = _lines.value.toList()
+        val prev = _lines.value[i - 1]
+        val merged = prev + cur.text
+        val nl = _lines.value.toMutableList().also {
+            it[i - 1] = merged
+            it.removeAt(i)
+        }
+        val nf = nl.mapIndexed { idx, t ->
+            if (idx == i - 1) TextFieldValue(t, TextRange(prev.length))
+            else TextFieldValue(t, TextRange(t.length))
+        }
+        commit(nl, nf)
+        _focused.value = i - 1
+        _focusTarget.value = i - 1
+        _userEdited.value = true
+        scheduleSave()
     }
 
     /** 在下一行插入某数值（结果「在下一行插入该值」）。 */

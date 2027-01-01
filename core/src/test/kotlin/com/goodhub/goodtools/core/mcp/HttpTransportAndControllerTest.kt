@@ -149,7 +149,7 @@ class McpControllerTest {
         try {
             // token 由冷启动装配生成（对齐 Dart：enable 本身不建 token）。
             c.restoreIfNeeded()
-            assertNull0(c.enable())
+            enableReady(c)
             assertTrue(c.running)
             assertEquals("1", kv.settingsGet(McpController.KEY_ENABLED))
             assertTrue(!c.token.isNullOrEmpty())
@@ -163,7 +163,7 @@ class McpControllerTest {
     fun `disable 后 stopped 且 mcp_enabled 清零`() {
         val kv = InMemoryKv()
         val c = McpController(kv, { stubFace })
-        c.enable()
+        enableReady(c)
         c.disable()
         assertEquals(false, c.running)
         assertEquals("0", kv.settingsGet(McpController.KEY_ENABLED))
@@ -178,7 +178,7 @@ class McpControllerTest {
             foregroundStarter = { throw IllegalStateException("no foreground available") },
         )
         try {
-            c.enable()
+            enableReady(c)
             // fail-open：保活受限不阻断 HTTP 服务（仅回环可达），错误必须进 lastError 供调试页状态行透出。
             assertTrue(c.running)
             assertTrue(c.lastError.orEmpty().contains("保活受限"))
@@ -219,7 +219,7 @@ class McpControllerTest {
             remoteInstructions = { null },
         )
         try {
-            assertNull0(c.enable())
+            enableReady(c)
             val resp = postRaw(
                 c.port,
                 """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""",
@@ -239,7 +239,7 @@ class McpControllerTest {
         val kv = InMemoryKv()
         val c = McpController(kv, { stubFace }, remoteInstructions = { "REMOTE_PROMPT" })
         try {
-            c.enable()
+            enableReady(c)
             val body = parseToPlain(
                 postRaw(c.port, """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"""),
             ) as Map<*, *>
@@ -254,7 +254,7 @@ class McpControllerTest {
         val kv = InMemoryKv()
         val c = McpController(kv, { stubFace })
         try {
-            c.enable()
+            enableReady(c)
             val events = mutableListOf<McpCallEvent>()
             c.addCallEventListener { events.add(it) }
             postRaw(
@@ -270,6 +270,42 @@ class McpControllerTest {
         }
     }
 
+    /**
+     * enable 就绪等待：断言 enable 无错误返回，并轮询 HTTP ping 直到服务可应答（2s 超时）。
+     * 根治 2026-10-20 登记的 flaky（todos：enable 后接 accepter 竞态/端口占用 → 偶发
+     * ConnectException）：端口被占或时序问题时在此确定性失败并携带真实原因，而非下游请求
+     * 偶发断连掩盖根因。用户 2027-01-01 授权核心测试改动。
+     */
+    private fun enableReady(c: McpController) {
+        var err: String? = c.enable()
+        var retries = 0
+        // 偶发 BindException 根治（2027-01-01 全量复现）：disable→enable 间隙内核释放
+        // LISTEN 有微小时延——BindException 短退避重试 3 次；其余错误不重试直接失败。
+        while (err != null && err.contains("BindException") && retries < 3) {
+            Thread.sleep(100)
+            retries++
+            err = c.enable()
+        }
+        if (err != null) {
+            throw AssertionError(
+                "enable 失败（${McpController.DEFAULT_PORT} 端口可能被占，跑门禁前先 adb forward --remove tcp:8765）: $err",
+            )
+        }
+        assertTrue(c.running)
+        val deadline = System.currentTimeMillis() + 2_000
+        var last: Exception? = null
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                postRaw(c.port, """{"jsonrpc":"2.0","id":0,"method":"ping"}""")
+                return
+            } catch (e: Exception) {
+                last = e
+                Thread.sleep(20)
+            }
+        }
+        throw AssertionError("HTTP 端口 ${c.port} 2s 内未就绪", last)
+    }
+
     private fun postRaw(port: Int, body: String): String {
         val req = HttpRequest.newBuilder()
             .uri(URI.create("http://127.0.0.1:$port/mcp"))
@@ -282,8 +318,4 @@ class McpControllerTest {
             .send(req, HttpResponse.BodyHandlers.ofString())
             .body()
     }
-}
-
-private fun assertNull0(v: Any?) {
-    if (v != null) throw AssertionError("期望 null，实际: $v")
 }

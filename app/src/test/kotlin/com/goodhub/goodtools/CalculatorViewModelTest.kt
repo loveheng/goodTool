@@ -2,6 +2,7 @@
 // 不依赖 Android（SavedStateHandle 传 null），验证 UDF 入口正确性。
 package com.goodhub.goodtools
 
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.goodhub.goodtools.core.ports.CalculatorPort
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -63,6 +64,52 @@ class CalculatorViewModelTest {
         assertEquals(3, v.lines.value.size)
         assertEquals(4, v.undoSnapshot.value?.size)
         v.undo()
+        assertEquals(4, v.lines.value.size)
+    }
+
+    @Test
+    fun onEnterSplitsBlockAtCursor() {
+        val v = vm()
+        // 块 0 设为 "12+34"、光标在中段（第 2 位）后回车 → 拆为 "12" / "+34"，焦点落新块行头。
+        v.onValueChange(0, TextFieldValue("12+34", TextRange(2)))
+        v.onEnter(0)
+        assertEquals(listOf("12", "+34", "10 km to mi", "ans + 50", "0.1 + 0.2"), v.lines.value)
+        assertEquals(1, v.focused.value)
+        assertEquals(1, v.focusTarget.value)
+        assertTrue(v.undoSnapshot.value?.size == 4) // 拆块留撤销快照
+    }
+
+    @Test
+    fun onEnterAtTailJumpsAndCreatesOnLast() {
+        val v = vm()
+        v.onEnter(0) // 行尾回车 → 跳下一块（不新建）
+        assertEquals(4, v.lines.value.size)
+        assertEquals(1, v.focused.value)
+        v.onEnter(3) // 末块行尾回车 → 新建空块
+        assertEquals(5, v.lines.value.size)
+        assertEquals("", v.lines.value[4])
+        assertEquals(4, v.focused.value)
+    }
+
+    @Test
+    fun onBackspaceAtStartMergesIntoPrev() {
+        val v = vm()
+        // 非空块光标在行头回退格 → 并入上一块，焦点回上一块接缝（原上一块长度处）。
+        v.onValueChange(1, TextFieldValue("10 km to mi", TextRange(0)))
+        v.onBackspaceAtStart(1)
+        assertEquals(3, v.lines.value.size)
+        assertEquals("1200 * 85%10 km to mi", v.lines.value[0])
+        assertEquals(0, v.focused.value)
+    }
+
+    @Test
+    fun onBackspaceAtStartIgnoredWhenNotApplicable() {
+        val v = vm()
+        v.onBackspaceAtStart(0) // 无上一块 → 不动
+        assertEquals(4, v.lines.value.size)
+        // 光标不在行头 → 不合块
+        v.onValueChange(1, TextFieldValue("10 km to mi", TextRange(5)))
+        v.onBackspaceAtStart(1)
         assertEquals(4, v.lines.value.size)
     }
 

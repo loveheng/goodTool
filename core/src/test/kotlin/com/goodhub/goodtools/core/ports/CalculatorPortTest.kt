@@ -19,6 +19,26 @@ class CalculatorPortTest {
     }
 
     @Test
+    fun `注释分节行返回 null 不触发求值`() {
+        assertNull(port.evalLine("# 第一季度汇总"))
+        assertNull(port.evalLine("// 备注说明"))
+        assertNull(port.evalLine("   # 缩进注释"))
+        // 注释优先于 ans 判定：含 ans 字样的注释行不触发 ANS_UNAVAILABLE。
+        assertNull(port.evalLine("# ans 引用说明", ans = null))
+    }
+
+    @Test
+    fun `usesAnsRef 与 isCommentLine 判定口径`() {
+        assertTrue(CalculatorPort.usesAnsRef("ans + 50"))
+        assertTrue(CalculatorPort.usesAnsRef("ANS * 2"))
+        assertFalse(CalculatorPort.usesAnsRef("1200 * 85%"))
+        assertTrue(CalculatorPort.isCommentLine("# 标题"))
+        assertTrue(CalculatorPort.isCommentLine("// 备注"))
+        assertTrue(CalculatorPort.isCommentLine("  # 缩进"))
+        assertFalse(CalculatorPort.isCommentLine("1 + 2"))
+    }
+
+    @Test
     fun `百分号后缀归一 1200 乘 85 百分比等于 1020`() {
         val view = port.evalLine("1200 * 85%")
         assertTrue(view!!.ok)
